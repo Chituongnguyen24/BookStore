@@ -292,7 +292,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setBooks(updatedBooks);
 
         clearCart();
-        closeCheckout();
         showToast('Đặt hàng thành công! Mã đơn: ' + newOrder.id);
         return newOrder;
       } catch (err: any) {
@@ -303,7 +302,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsLoading(false);
       }
     },
-    [customerId, clearCart, closeCheckout, showToast]
+    [customerId, clearCart, showToast]
   );
 
   const updateOrderStatus = useCallback(
