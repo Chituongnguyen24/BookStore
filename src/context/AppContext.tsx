@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BookApiService } from '../services/apiService';
 import { Book, CartItem, CustomerProfile, CustomerTab, Order, OrderStatus, StaffTab, UserRole } from '../types';
 import { DeviceStorage } from '../utils/storage';
@@ -78,6 +78,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [books, setBooks] = useState<Book[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const isCartHydrated = useRef(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Tất cả');
@@ -120,14 +121,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsBookFormOpen(false);
   }, []);
 
-  // Initialize device customerId and saved profile once on mount
+  // Initialize device customerId, saved profile, and saved cart once on mount
   useEffect(() => {
     let mounted = true;
     const initCustomer = async () => {
-      const id = await DeviceStorage.getOrCreateCustomerId();
-      const localProfile = await DeviceStorage.getCustomerProfile();
+      const [id, localProfile, savedCart] = await Promise.all([
+        DeviceStorage.getOrCreateCustomerId(),
+        DeviceStorage.getCustomerProfile(),
+        DeviceStorage.getCart(),
+      ]);
       if (!mounted) return;
       setCustomerId(id);
+      if (savedCart.length > 0) {
+        setCart(savedCart);
+      }
+      isCartHydrated.current = true;
       if (localProfile) {
         setCustomerProfile({ ...localProfile, id });
       } else {
@@ -143,6 +151,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mounted = false;
     };
   }, []);
+
+  // Persist cart to device storage whenever it changes
+  useEffect(() => {
+    if (!isCartHydrated.current) return;
+    DeviceStorage.saveCart(cart);
+  }, [cart]);
 
   const saveCustomerProfile = useCallback(
     async (info: { name: string; phone: string; address: string }) => {
@@ -176,6 +190,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ]);
       setBooks(fetchedBooks);
       setOrders(fetchedOrders);
+      // Sync cart items with latest book prices and stock levels
+      setCart((prev) =>
+        prev
+          .map((item) => {
+            const latest = fetchedBooks.find((b) => b.id === item.book.id);
+            if (!latest || latest.stock <= 0) return null;
+            return {
+              book: latest,
+              quantity: Math.min(item.quantity, latest.stock),
+            };
+          })
+          .filter((item): item is CartItem => item !== null)
+      );
       setIsOnline(true);
     } catch (error) {
       console.warn('Backend SQLite connection error:', error);
