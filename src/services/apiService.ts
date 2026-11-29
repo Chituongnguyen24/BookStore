@@ -114,11 +114,12 @@ export const BookApiService = {
     return res.data;
   },
 
-  // 12. AI Gemini: Sinh mô tả nội dung sách
+  // 12. AI Gemini: Sinh mô tả nội dung sách từ nguồn cung cấp
   generateBookDescription: async (payload: {
     title: string;
     author?: string;
     category?: string;
+    source: string;
   }): Promise<string> => {
     const res = await apiClient.post<{ description: string }>(
       '/ai/book-description',

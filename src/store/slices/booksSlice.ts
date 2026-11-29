@@ -101,7 +101,12 @@ export const restockStaffBook = createAsyncThunk(
 export const generateBookDescriptionAI = createAsyncThunk(
   'staffBooks/generateAiDescription',
   async (
-    payload: { title: string; author?: string; category?: string },
+    payload: {
+      title: string;
+      author?: string;
+      category?: string;
+      source: string;
+    },
     { rejectWithValue }
   ) => {
     try {

@@ -239,6 +239,16 @@ const RestockFormCard: React.FC<{ targetBook: Book; isWide: boolean }> = ({
           )}
         </TouchableOpacity>
       </View>
+
+      {aiSuggesting ? (
+        <View style={styles.aiLoadingOverlay}>
+          <View style={styles.aiLoadingIconBadge}>
+            <Ionicons name="sparkles" size={20} color="#7C3AED" />
+          </View>
+          <ActivityIndicator size="large" color="#2563EB" />
+          <Text style={styles.aiLoadingText}>Đang gợi ý số lượng AI...</Text>
+        </View>
+      ) : null}
     </View>
   );
 };
@@ -370,11 +380,40 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     padding: 20,
+    overflow: 'hidden',
+    position: 'relative',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.25,
     shadowRadius: 20,
     elevation: 16,
+  },
+  aiLoadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    zIndex: 40,
+  },
+  aiLoadingIconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiLoadingText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
   },
   cardWide: {
     maxWidth: 420,

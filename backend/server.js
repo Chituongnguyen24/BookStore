@@ -865,20 +865,84 @@ app.get('/api/stats', async (req, res) => {
 // ------------------------------------------
 // GEMINI AI WORKFLOW ENDPOINTS (STAFF)
 // ------------------------------------------
+async function extractSourceContent(rawSource) {
+  const trimmed = String(rawSource || '').trim();
+  if (!trimmed) {
+    throw new Error('Vui lòng cung cấp URL hoặc nội dung nguồn');
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const resp = await fetch(trimmed, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          Accept: 'text/html,text/plain;q=0.9',
+        },
+      });
+      if (!resp.ok) {
+        throw new Error(`Không đọc được URL (HTTP ${resp.status})`);
+      }
+      const html = await resp.text();
+      const metaMatch = html.match(
+        /<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']+)["']/i
+      );
+      const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+      const plainBody = html
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 3000);
+
+      const combined = [
+        titleMatch ? `Tiêu đề trang: ${titleMatch[1].trim()}` : '',
+        metaMatch ? `Mô tả trang: ${metaMatch[1].trim()}` : '',
+        plainBody ? `Nội dung trích xuất: ${plainBody}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      if (!combined) {
+        throw new Error('Trang web không có nội dung văn bản để trích xuất');
+      }
+      return combined;
+    } catch (err) {
+      throw new Error(
+        `Không thể tải nội dung từ URL (${err.message}). Hãy dán trực tiếp đoạn giới thiệu/mục lục.`
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return trimmed.slice(0, 4000);
+}
+
 app.post('/api/ai/book-description', async (req, res) => {
   try {
-    const { title, author, category } = req.body || {};
+    const { title, author, category, source } = req.body || {};
     if (!title || !String(title).trim()) {
       return res.status(400).json({ error: 'Vui lòng nhập tên sách trước khi dùng AI' });
     }
+    if (!source || !String(source).trim()) {
+      return res.status(400).json({ error: 'Vui lòng cung cấp URL hoặc nội dung nguồn' });
+    }
+
+    const sourceContent = await extractSourceContent(source);
 
     const prompt = [
       'Bạn là biên tập viên xuất bản sách chuyên nghiệp tại Việt Nam.',
-      `Hãy viết đoạn giới thiệu tóm tắt hấp dẫn (khoảng 3 đến 4 câu, 60-90 từ, tiếng Việt chuẩn mực, không dùng markdown hay ký tự đặc biệt) cho cuốn sách sau:`,
+      'Hãy tóm tắt và biên tập lại một đoạn mô tả sách (khoảng 3 đến 4 câu, 60-90 từ, tiếng Việt chuẩn mực, không dùng markdown hay ký tự đặc biệt) CHỈ DỰA TRÊN NGUỒN THAM KHẢO dưới đây. Không tự bịa thêm chi tiết ngoài nguồn:',
       `- Tên sách: ${String(title).trim()}`,
       author ? `- Tác giả: ${String(author).trim()}` : '',
       category ? `- Thể loại: ${String(category).trim()}` : '',
-      'Chỉ trả về đúng đoạn văn mô tả sách.',
+      `\n[NGUỒN THAM KHẢO]\n${sourceContent}`,
+      '\nChỉ trả về đúng đoạn văn mô tả sách.',
     ]
       .filter(Boolean)
       .join('\n');
@@ -886,7 +950,7 @@ app.post('/api/ai/book-description', async (req, res) => {
     const description = await callGemini(prompt, false);
     res.json({ description });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(400).json({ error: err.message });
   }
 });
 

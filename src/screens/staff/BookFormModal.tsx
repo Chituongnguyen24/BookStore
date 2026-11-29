@@ -59,6 +59,7 @@ const BookFormDialogInner: React.FC<{
       ? editingBook.coverImage || ''
       : 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=500&auto=format&fit=crop&q=60'
   );
+  const [sourceText, setSourceText] = useState('');
   const [description, setDescription] = useState(
     editingBook ? editingBook.description || '' : ''
   );
@@ -107,12 +108,20 @@ const BookFormDialogInner: React.FC<{
       }));
       return;
     }
+    if (!sourceText.trim()) {
+      setErrors((e) => ({
+        ...e,
+        source: 'Nhập URL hoặc nội dung nguồn',
+      }));
+      return;
+    }
 
     const res = await dispatch(
       generateBookDescriptionAI({
         title: title.trim(),
         author: author.trim() || undefined,
         category,
+        source: sourceText.trim(),
       })
     );
 
@@ -363,7 +372,7 @@ const BookFormDialogInner: React.FC<{
           </View>
         </View>
 
-        {/* Description + Icon-only AI Writer */}
+        {/* Description + Source + Icon-only AI Writer */}
         <View style={styles.section}>
           <View style={styles.descHeaderRow}>
             <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Mô tả</Text>
@@ -382,6 +391,26 @@ const BookFormDialogInner: React.FC<{
               )}
             </TouchableOpacity>
           </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.inputLabel}>Nguồn AI (URL hoặc đoạn trích) *</Text>
+            <TextInput
+              style={[styles.input, errors.source ? styles.inputInvalid : null]}
+              value={sourceText}
+              onChangeText={(v) => {
+                setSourceText(v);
+                if (errors.source) setErrors((e) => ({ ...e, source: '' }));
+              }}
+              placeholder="Dán link (https://...) hoặc nội dung tóm tắt..."
+              placeholderTextColor="#94A3B8"
+              editable={!aiGenerating}
+              autoCapitalize="none"
+            />
+            {errors.source ? (
+              <Text style={styles.fieldError}>{errors.source}</Text>
+            ) : null}
+          </View>
+
           <TextInput
             style={[styles.input, styles.textArea]}
             value={description}
@@ -392,6 +421,7 @@ const BookFormDialogInner: React.FC<{
             }}
             placeholder="Nội dung sách..."
             placeholderTextColor="#94A3B8"
+            editable={!aiGenerating}
             multiline
             numberOfLines={4}
           />
@@ -404,8 +434,11 @@ const BookFormDialogInner: React.FC<{
       {/* Footer Submit Button (Text only) */}
       <View style={styles.footerBar}>
         <TouchableOpacity
-          style={[styles.saveBtn, submitting && styles.saveBtnDisabled]}
-          disabled={submitting}
+          style={[
+            styles.saveBtn,
+            (submitting || aiGenerating) && styles.saveBtnDisabled,
+          ]}
+          disabled={submitting || aiGenerating}
           onPress={handleSubmit}
         >
           {submitting ? (
@@ -417,6 +450,19 @@ const BookFormDialogInner: React.FC<{
           )}
         </TouchableOpacity>
       </View>
+
+      {/* Full-modal AI Loading Screen Overlay */}
+      {aiGenerating ? (
+        <View style={styles.aiLoadingOverlay}>
+          <View style={styles.aiLoadingCard}>
+            <View style={styles.aiLoadingIconBadge}>
+              <Ionicons name="sparkles" size={22} color="#7C3AED" />
+            </View>
+            <ActivityIndicator size="large" color="#2563EB" />
+            <Text style={styles.aiLoadingText}>Đang tạo mô tả AI...</Text>
+          </View>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 };
@@ -671,5 +717,48 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
+  },
+  aiLoadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 50,
+    padding: 24,
+  },
+  aiLoadingCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingHorizontal: 28,
+    paddingVertical: 24,
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+    elevation: 14,
+    minWidth: 210,
+  },
+  aiLoadingIconBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiLoadingText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
   },
 });
