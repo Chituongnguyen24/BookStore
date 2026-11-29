@@ -15,8 +15,12 @@ import { useApp } from '../../context/AppContext';
 import { useResponsive } from '../../utils/responsive';
 
 export const BookDetailModal: React.FC = () => {
-  const { selectedBook, closeBookDetail, addToCart, openCheckout } = useApp();
+  const { books, selectedBook, closeBookDetail, addToCart, openCheckout } = useApp();
   const { isWide } = useResponsive();
+
+  const currentBook = selectedBook
+    ? books.find((b) => b.id === selectedBook.id) || selectedBook
+    : null;
 
   const [quantity, setQuantity] = useState(1);
   const [imgError, setImgError] = useState(false);
@@ -24,38 +28,41 @@ export const BookDetailModal: React.FC = () => {
   useEffect(() => {
     setQuantity(1);
     setImgError(false);
-  }, [selectedBook?.id]);
+  }, [currentBook?.id]);
 
-  if (!selectedBook) return null;
+  if (!currentBook) return null;
+
+  const safeQuantity =
+    currentBook.stock > 0 ? Math.min(quantity, currentBook.stock) : 1;
 
   const formatPrice = (val: number) => {
     return new Intl.NumberFormat('vi-VN').format(val) + ' đ';
   };
 
   const discountPercent =
-    selectedBook.originalPrice &&
-    selectedBook.originalPrice > selectedBook.price
+    currentBook.originalPrice &&
+    currentBook.originalPrice > currentBook.price
       ? Math.round(
-          ((selectedBook.originalPrice - selectedBook.price) /
-            selectedBook.originalPrice) *
+          ((currentBook.originalPrice - currentBook.price) /
+            currentBook.originalPrice) *
             100
         )
       : 0;
 
   const handleAddToCart = () => {
-    addToCart(selectedBook, quantity);
+    addToCart(currentBook, safeQuantity);
     closeBookDetail();
   };
 
   const handleBuyNow = () => {
-    addToCart(selectedBook, quantity);
+    addToCart(currentBook, safeQuantity);
     closeBookDetail();
     openCheckout();
   };
 
   return (
     <Modal
-      visible={!!selectedBook}
+      visible={!!currentBook}
       animationType={isWide ? 'fade' : 'slide'}
       transparent={isWide}
       onRequestClose={closeBookDetail}
@@ -100,8 +107,8 @@ export const BookDetailModal: React.FC = () => {
               >
                 <Image
                   source={
-                    !imgError && selectedBook.coverImage
-                      ? { uri: selectedBook.coverImage }
+                    !imgError && currentBook.coverImage
+                      ? { uri: currentBook.coverImage }
                       : require('../../../assets/BookCover.jpg')
                   }
                   style={[styles.coverImage, isWide && styles.coverImageWide]}
@@ -120,14 +127,14 @@ export const BookDetailModal: React.FC = () => {
                 <View style={styles.badgeRow}>
                   <View style={styles.categoryBadge}>
                     <Text style={styles.categoryText}>
-                      {selectedBook.category}
+                      {currentBook.category}
                     </Text>
                   </View>
 
                   <View
                     style={[
                       styles.stockBadge,
-                      selectedBook.stock <= 0
+                      currentBook.stock <= 0
                         ? styles.stockBadgeOut
                         : styles.stockBadgeIn,
                     ]}
@@ -135,20 +142,20 @@ export const BookDetailModal: React.FC = () => {
                     <Text
                       style={[
                         styles.stockBadgeText,
-                        selectedBook.stock <= 0
+                        currentBook.stock <= 0
                           ? styles.stockBadgeTextOut
                           : styles.stockBadgeTextIn,
                       ]}
                     >
-                      {selectedBook.stock > 0
-                        ? `Còn lại ${selectedBook.stock} cuốn`
+                      {currentBook.stock > 0
+                        ? `Còn lại ${currentBook.stock} cuốn`
                         : 'Hết hàng'}
                     </Text>
                   </View>
                 </View>
 
-                <Text style={styles.title}>{selectedBook.title}</Text>
-                <Text style={styles.author}>Tác giả: {selectedBook.author}</Text>
+                <Text style={styles.title}>{currentBook.title}</Text>
+                <Text style={styles.author}>Tác giả: {currentBook.author}</Text>
 
                 {/* Rating row */}
                 <View style={styles.ratingRow}>
@@ -164,25 +171,25 @@ export const BookDetailModal: React.FC = () => {
                     ))}
                   </View>
                   <Text style={styles.ratingScore}>
-                    {selectedBook.rating
-                      ? selectedBook.rating.toFixed(1)
+                    {currentBook.rating
+                      ? currentBook.rating.toFixed(1)
                       : '5.0'}
                   </Text>
                   <Text style={styles.reviewsCount}>
-                    ({selectedBook.reviewsCount || 120} đánh giá)
+                    ({currentBook.reviewsCount || 120} đánh giá)
                   </Text>
                 </View>
 
                 {/* Price Box */}
                 <View style={styles.priceContainer}>
                   <Text style={styles.currentPrice}>
-                    {formatPrice(selectedBook.price)}
+                    {formatPrice(currentBook.price)}
                   </Text>
-                  {selectedBook.originalPrice &&
-                  selectedBook.originalPrice > selectedBook.price ? (
+                  {currentBook.originalPrice &&
+                  currentBook.originalPrice > currentBook.price ? (
                     <>
                       <Text style={styles.originalPrice}>
-                        {formatPrice(selectedBook.originalPrice)}
+                        {formatPrice(currentBook.originalPrice)}
                       </Text>
                       <View style={styles.discountBadge}>
                         <Text style={styles.discountText}>
@@ -194,38 +201,38 @@ export const BookDetailModal: React.FC = () => {
                 </View>
 
                 {/* Quantity Stepper */}
-                {selectedBook.stock > 0 && (
+                {currentBook.stock > 0 && (
                   <View style={styles.quantityRow}>
                     <Text style={styles.quantityLabel}>Số lượng mua:</Text>
                     <View style={styles.stepper}>
                       <TouchableOpacity
                         style={styles.stepBtn}
                         onPress={() => setQuantity((q) => Math.max(1, q - 1))}
-                        disabled={quantity <= 1}
+                        disabled={safeQuantity <= 1}
                       >
                         <Feather
                           name="minus"
                           size={16}
-                          color={quantity <= 1 ? '#CBD5E1' : '#0F172A'}
+                          color={safeQuantity <= 1 ? '#CBD5E1' : '#0F172A'}
                         />
                       </TouchableOpacity>
 
-                      <Text style={styles.quantityNumber}>{quantity}</Text>
+                      <Text style={styles.quantityNumber}>{safeQuantity}</Text>
 
                       <TouchableOpacity
                         style={styles.stepBtn}
                         onPress={() =>
                           setQuantity((q) =>
-                            Math.min(selectedBook.stock, q + 1)
+                            Math.min(currentBook.stock, q + 1)
                           )
                         }
-                        disabled={quantity >= selectedBook.stock}
+                        disabled={safeQuantity >= currentBook.stock}
                       >
                         <Feather
                           name="plus"
                           size={16}
                           color={
-                            quantity >= selectedBook.stock
+                            safeQuantity >= currentBook.stock
                               ? '#CBD5E1'
                               : '#0F172A'
                           }
@@ -239,7 +246,7 @@ export const BookDetailModal: React.FC = () => {
                 <View style={styles.descSection}>
                   <Text style={styles.descHeader}>Giới thiệu nội dung</Text>
                   <Text style={styles.descText}>
-                    {selectedBook.description ||
+                    {currentBook.description ||
                       'Chưa có thông tin mô tả cho cuốn sách này.'}
                   </Text>
                 </View>
@@ -252,9 +259,9 @@ export const BookDetailModal: React.FC = () => {
             <TouchableOpacity
               style={[
                 styles.cartBtn,
-                selectedBook.stock <= 0 && styles.disabledBtn,
+                currentBook.stock <= 0 && styles.disabledBtn,
               ]}
-              disabled={selectedBook.stock <= 0}
+              disabled={currentBook.stock <= 0}
               onPress={handleAddToCart}
             >
               <Feather name="shopping-bag" size={18} color="#2563EB" />
@@ -264,13 +271,13 @@ export const BookDetailModal: React.FC = () => {
             <TouchableOpacity
               style={[
                 styles.buyBtn,
-                selectedBook.stock <= 0 && styles.disabledBtn,
+                currentBook.stock <= 0 && styles.disabledBtn,
               ]}
-              disabled={selectedBook.stock <= 0}
+              disabled={currentBook.stock <= 0}
               onPress={handleBuyNow}
             >
               <Text style={styles.buyBtnText}>
-                {selectedBook.stock > 0 ? 'Mua ngay' : 'Tạm hết hàng'}
+                {currentBook.stock > 0 ? 'Mua ngay' : 'Tạm hết hàng'}
               </Text>
             </TouchableOpacity>
           </View>
