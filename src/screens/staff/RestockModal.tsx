@@ -17,6 +17,7 @@ import { useApp } from '../../context/AppContext';
 import { useAppDispatch, useAppSelector } from '../../store';
 import {
   closeRestockModal,
+  getRestockAiSuggestion,
   restockStaffBook,
 } from '../../store/slices/booksSlice';
 import {
@@ -37,15 +38,29 @@ const RestockFormCard: React.FC<{ targetBook: Book; isWide: boolean }> = ({
   const dispatch = useAppDispatch();
   const { refreshData, showToast } = useApp();
   const submitting = useAppSelector((s) => s.staffBooks.submitting);
+  const aiSuggesting = useAppSelector((s) => s.staffBooks.aiSuggestingRestock);
   const currentRange = useAppSelector((s) => s.staffStats.range);
 
   const [qtyText, setQtyText] = useState('10');
   const [note, setNote] = useState('');
   const [qtyError, setQtyError] = useState('');
+  const [aiReason, setAiReason] = useState('');
 
   const parsedQty = Number(qtyText);
   const isValidQty = Number.isInteger(parsedQty) && parsedQty > 0;
   const previewStock = targetBook.stock + (isValidQty ? parsedQty : 0);
+
+  const handleAiSuggest = async () => {
+    const res = await dispatch(getRestockAiSuggestion(targetBook.id));
+    if (getRestockAiSuggestion.fulfilled.match(res)) {
+      setQtyText(String(res.payload.suggestedQuantity));
+      setAiReason(res.payload.reason);
+      setQtyError('');
+      showToast(`AI đề xuất: +${res.payload.suggestedQuantity}`);
+    } else {
+      setQtyError((res.payload as string) || 'Lỗi gợi ý AI');
+    }
+  };
 
   const handleConfirmRestock = async () => {
     if (!isValidQty) {
@@ -135,7 +150,7 @@ const RestockFormCard: React.FC<{ targetBook: Book; isWide: boolean }> = ({
         })}
       </View>
 
-      {/* Custom Quantity Stepper & Input */}
+      {/* Custom Quantity Stepper & Input + AI Trigger */}
       <View style={styles.qtyInputRow}>
         <TouchableOpacity
           style={styles.stepBtn}
@@ -169,7 +184,24 @@ const RestockFormCard: React.FC<{ targetBook: Book; isWide: boolean }> = ({
         >
           <Feather name="plus" size={16} color="#0F172A" />
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.aiRestockBtn, aiSuggesting && styles.aiRestockBtnDisabled]}
+          disabled={aiSuggesting}
+          onPress={handleAiSuggest}
+        >
+          {aiSuggesting ? (
+            <ActivityIndicator size="small" color="#7C3AED" />
+          ) : (
+            <Ionicons name="sparkles" size={16} color="#7C3AED" />
+          )}
+        </TouchableOpacity>
       </View>
+      {aiReason ? (
+        <View style={styles.aiReasonBox}>
+          <Text style={styles.aiReasonText}>{aiReason}</Text>
+        </View>
+      ) : null}
       {qtyError ? <Text style={styles.errorText}>{qtyError}</Text> : null}
 
       {/* Note */}
@@ -460,6 +492,32 @@ const styles = StyleSheet.create({
     color: '#DC2626',
     fontWeight: '600',
     marginTop: 6,
+  },
+  aiRestockBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiRestockBtnDisabled: {
+    opacity: 0.65,
+  },
+  aiReasonBox: {
+    backgroundColor: '#FAF5FF',
+    borderWidth: 1,
+    borderColor: '#E9D5FF',
+    borderRadius: 8,
+    padding: 8,
+    marginTop: 8,
+  },
+  aiReasonText: {
+    fontSize: 12,
+    color: '#6B21A8',
+    fontWeight: '600',
   },
   noteInput: {
     marginTop: 12,

@@ -1,7 +1,7 @@
 import { create } from 'axios';
 import { API_BASE_URL } from '../config/api';
 import {
-  AiDashboardInsight,
+  AiRestockSuggestion,
   AuthUser,
   Book,
   CustomerProfile,
@@ -128,13 +128,13 @@ export const BookApiService = {
     return res.data.description;
   },
 
-  // 13. AI Gemini: Phân tích vận hành & đề xuất nhập kho trên Dashboard
-  getDashboardAiInsight: async (
-    range: ReportRange = '7d'
-  ): Promise<AiDashboardInsight> => {
-    const res = await apiClient.post<AiDashboardInsight>(
-      '/ai/dashboard-insight',
-      { range },
+  // 13. AI Gemini: Gợi ý số lượng nhập hàng thông minh
+  getRestockAiSuggestion: async (
+    bookId: string
+  ): Promise<AiRestockSuggestion> => {
+    const res = await apiClient.post<AiRestockSuggestion>(
+      '/ai/restock-suggestion',
+      { bookId },
       { timeout: 25000 }
     );
     return res.data;

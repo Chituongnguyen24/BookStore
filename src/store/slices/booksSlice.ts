@@ -10,6 +10,7 @@ interface BooksState {
   loading: boolean;
   submitting: boolean;
   aiGeneratingDesc: boolean;
+  aiSuggestingRestock: boolean;
   error: string | null;
   searchQuery: string;
   categoryFilter: string;
@@ -23,6 +24,7 @@ const initialState: BooksState = {
   loading: false,
   submitting: false,
   aiGeneratingDesc: false,
+  aiSuggestingRestock: false,
   error: null,
   searchQuery: '',
   categoryFilter: 'Tất cả',
@@ -107,6 +109,19 @@ export const generateBookDescriptionAI = createAsyncThunk(
     } catch (err: any) {
       return rejectWithValue(
         extractErrorMsg(err, 'Không thể tạo mô tả bằng AI lúc này')
+      );
+    }
+  }
+);
+
+export const getRestockAiSuggestion = createAsyncThunk(
+  'staffBooks/getRestockAiSuggestion',
+  async (bookId: string, { rejectWithValue }) => {
+    try {
+      return await BookApiService.getRestockAiSuggestion(bookId);
+    } catch (err: any) {
+      return rejectWithValue(
+        extractErrorMsg(err, 'Không thể lấy gợi ý AI lúc này')
       );
     }
   }
@@ -200,6 +215,15 @@ const booksSlice = createSlice({
       })
       .addCase(generateBookDescriptionAI.rejected, (state) => {
         state.aiGeneratingDesc = false;
+      })
+      .addCase(getRestockAiSuggestion.pending, (state) => {
+        state.aiSuggestingRestock = true;
+      })
+      .addCase(getRestockAiSuggestion.fulfilled, (state) => {
+        state.aiSuggestingRestock = false;
+      })
+      .addCase(getRestockAiSuggestion.rejected, (state) => {
+        state.aiSuggestingRestock = false;
       });
   },
 });

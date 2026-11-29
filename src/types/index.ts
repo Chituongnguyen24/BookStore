@@ -125,11 +125,9 @@ export interface DashboardStats {
   topBooks: TopBookStat[];
 }
 
-export interface AiDashboardInsight {
-  summary: string;
-  priorityAction: string;
-  restockAdvice: string;
-  generatedAt: string;
+export interface AiRestockSuggestion {
+  suggestedQuantity: number;
+  reason: string;
 }
 
 export type CustomerTab = 'home' | 'orders' | 'account';

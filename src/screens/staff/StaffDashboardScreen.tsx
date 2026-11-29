@@ -1,7 +1,6 @@
-import { Feather, Ionicons } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   Image,
   RefreshControl,
@@ -25,7 +24,6 @@ import {
   setStaffOrderStatusFilter,
 } from '../../store/slices/ordersSlice';
 import {
-  fetchDashboardAiInsight,
   fetchStaffStats,
   openInventoryLogsModal,
   setReportRange,
@@ -53,9 +51,6 @@ export const StaffDashboardScreen: React.FC = () => {
   const range = useAppSelector((s) => s.staffStats.range);
   const stats = useAppSelector((s) => s.staffStats.stats);
   const statsLoading = useAppSelector((s) => s.staffStats.loading);
-  const aiInsight = useAppSelector((s) => s.staffStats.aiInsight);
-  const aiLoading = useAppSelector((s) => s.staffStats.aiLoading);
-  const aiError = useAppSelector((s) => s.staffStats.aiError);
   const books = useAppSelector((s) => s.staffBooks.items);
   const orders = useAppSelector((s) => s.staffOrders.items);
 
@@ -248,58 +243,6 @@ export const StaffDashboardScreen: React.FC = () => {
               <Text style={styles.statLabel}>{s.label}</Text>
             </TouchableOpacity>
           ))}
-        </View>
-
-        {/* 1.5. Embedded AI Card (Icon-only trigger, zero filler text) */}
-        <View style={styles.aiPanel}>
-          <View style={styles.aiHeaderRow}>
-            <Text style={styles.aiTitle}>Phân tích AI</Text>
-
-            <TouchableOpacity
-              style={[
-                styles.aiIconTriggerBtn,
-                aiLoading && styles.aiTriggerBtnDisabled,
-              ]}
-              disabled={aiLoading}
-              onPress={() => dispatch(fetchDashboardAiInsight(range))}
-            >
-              {aiLoading ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Ionicons name="sparkles" size={16} color="#FFFFFF" />
-              )}
-            </TouchableOpacity>
-          </View>
-
-          {aiError ? (
-            <View style={styles.aiErrorBox}>
-              <Feather name="alert-circle" size={14} color="#DC2626" />
-              <Text style={styles.aiErrorText}>{aiError}</Text>
-            </View>
-          ) : null}
-
-          {aiInsight ? (
-            <View style={isDesktop ? styles.aiGridWide : styles.aiGridStack}>
-              <View style={styles.aiInsightItem}>
-                <Text style={styles.aiInsightLabel}>Doanh thu</Text>
-                <Text style={styles.aiInsightBody}>{aiInsight.summary}</Text>
-              </View>
-
-              <View style={styles.aiInsightItem}>
-                <Text style={styles.aiInsightLabel}>Ưu tiên</Text>
-                <Text style={styles.aiInsightBody}>
-                  {aiInsight.priorityAction}
-                </Text>
-              </View>
-
-              <View style={styles.aiInsightItem}>
-                <Text style={styles.aiInsightLabel}>Nhập kho</Text>
-                <Text style={styles.aiInsightBody}>
-                  {aiInsight.restockAdvice}
-                </Text>
-              </View>
-            </View>
-          ) : null}
         </View>
 
         {/* 2. Analytics Row: 7-Day Revenue Bar Chart + Top 5 Best Sellers */}
@@ -814,76 +757,5 @@ const styles = StyleSheet.create({
     borderColor: '#A7F3D0',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  aiPanel: {
-    backgroundColor: '#FAF5FF',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E9D5FF',
-    padding: 14,
-    gap: 10,
-  },
-  aiHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  aiTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#4C1D95',
-  },
-  aiIconTriggerBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: '#7C3AED',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  aiTriggerBtnDisabled: {
-    backgroundColor: '#A78BFA',
-  },
-  aiErrorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-    padding: 10,
-    borderRadius: 8,
-  },
-  aiErrorText: {
-    flex: 1,
-    fontSize: 12,
-    color: '#DC2626',
-    fontWeight: '600',
-  },
-  aiGridWide: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  aiGridStack: {
-    gap: 8,
-  },
-  aiInsightItem: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#F3E8FF',
-    gap: 4,
-  },
-  aiInsightLabel: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#5B21B6',
-  },
-  aiInsightBody: {
-    fontSize: 13,
-    color: '#334155',
-    lineHeight: 19,
   },
 });

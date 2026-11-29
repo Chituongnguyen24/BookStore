@@ -1,7 +1,6 @@
 import { createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { BookApiService } from '../../services/apiService';
 import {
-  AiDashboardInsight,
   DashboardStats,
   InventoryLog,
   ReportRange,
@@ -12,9 +11,6 @@ interface StatsState {
   range: ReportRange;
   stats: DashboardStats | null;
   inventoryLogs: InventoryLog[];
-  aiInsight: AiDashboardInsight | null;
-  aiLoading: boolean;
-  aiError: string | null;
   loading: boolean;
   logsLoading: boolean;
   isLogsModalOpen: boolean;
@@ -25,9 +21,6 @@ const initialState: StatsState = {
   range: '7d',
   stats: null,
   inventoryLogs: [],
-  aiInsight: null,
-  aiLoading: false,
-  aiError: null,
   loading: false,
   logsLoading: false,
   isLogsModalOpen: false,
@@ -55,19 +48,6 @@ export const fetchInventoryLogs = createAsyncThunk(
     } catch (err: any) {
       return rejectWithValue(
         err?.response?.data?.error || err?.message || 'Không thể tải lịch sử nhập kho'
-      );
-    }
-  }
-);
-
-export const fetchDashboardAiInsight = createAsyncThunk(
-  'staffStats/fetchAiInsight',
-  async (range: ReportRange, { rejectWithValue }) => {
-    try {
-      return await BookApiService.getDashboardAiInsight(range);
-    } catch (err: any) {
-      return rejectWithValue(
-        err?.response?.data?.error || err?.message || 'Không thể phân tích bằng AI lúc này'
       );
     }
   }
@@ -110,18 +90,6 @@ const statsSlice = createSlice({
       })
       .addCase(fetchInventoryLogs.rejected, (state) => {
         state.logsLoading = false;
-      })
-      .addCase(fetchDashboardAiInsight.pending, (state) => {
-        state.aiLoading = true;
-        state.aiError = null;
-      })
-      .addCase(fetchDashboardAiInsight.fulfilled, (state, action) => {
-        state.aiLoading = false;
-        state.aiInsight = action.payload;
-      })
-      .addCase(fetchDashboardAiInsight.rejected, (state, action) => {
-        state.aiLoading = false;
-        state.aiError = action.payload as string;
       })
       .addCase(restockStaffBook.fulfilled, (state, action) => {
         if (action.payload.log) {

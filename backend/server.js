@@ -890,93 +890,70 @@ app.post('/api/ai/book-description', async (req, res) => {
   }
 });
 
-app.post('/api/ai/dashboard-insight', async (req, res) => {
+app.post('/api/ai/restock-suggestion', async (req, res) => {
   try {
-    const range = (req.body && req.body.range) || '7d';
-    const [allOrdersRaw, allBooks] = await Promise.all([
-      dbAll('SELECT * FROM orders ORDER BY createdAt DESC'),
-      dbAll('SELECT * FROM books'),
+    const { bookId } = req.body || {};
+    if (!bookId) {
+      return res.status(400).json({ error: 'Thiếu mã sách' });
+    }
+
+    const [book, allOrdersRaw] = await Promise.all([
+      dbGet('SELECT * FROM books WHERE id = ?', [bookId]),
+      dbAll('SELECT * FROM orders WHERE status = "Hoàn thành" ORDER BY createdAt DESC'),
     ]);
 
-    const now = new Date();
-    let cutoffMs = 0;
-    let rangeLabel = '7 ngày qua';
-    if (range === 'today') {
-      cutoffMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      rangeLabel = 'hôm nay';
-    } else if (range === '7d') {
-      cutoffMs = now.getTime() - 7 * 24 * 60 * 60 * 1000;
-      rangeLabel = '7 ngày qua';
-    } else if (range === '30d') {
-      cutoffMs = now.getTime() - 30 * 24 * 60 * 60 * 1000;
-      rangeLabel = '30 ngày qua';
-    } else {
-      rangeLabel = 'toàn thời gian';
+    if (!book) {
+      return res.status(404).json({ error: 'Không tìm thấy sách' });
     }
 
     const allOrders = allOrdersRaw.map(formatOrderRow);
-    const periodOrders =
-      cutoffMs > 0
-        ? allOrders.filter((o) => new Date(o.createdAt).getTime() >= cutoffMs)
-        : allOrders;
+    const now = Date.now();
+    const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
+    let soldLast30Days = 0;
 
-    const completed = periodOrders.filter((o) => o.status === 'Hoàn thành');
-    const cancelled = periodOrders.filter((o) => o.status === 'Đã hủy');
-    const pendingNow = allOrders.filter((o) => o.status === 'Chờ xác nhận');
-    const revenue = completed.reduce((s, o) => s + (Number(o.totalAmount) || 0), 0);
-
-    const lowStockBooks = allBooks
-      .filter((b) => b.stock <= 5)
-      .sort((a, b) => a.stock - b.stock)
-      .slice(0, 6)
-      .map((b) => `${b.title} (tồn: ${b.stock})`);
-
-    const salesCountMap = new Map();
-    for (const ord of completed) {
-      for (const it of ord.items || []) {
-        salesCountMap.set(it.title, (salesCountMap.get(it.title) || 0) + (Number(it.quantity) || 0));
+    for (const ord of allOrders) {
+      if (new Date(ord.createdAt).getTime() >= thirtyDaysAgo) {
+        for (const it of ord.items || []) {
+          if (it.bookId === bookId || it.title === book.title) {
+            soldLast30Days += Number(it.quantity) || 0;
+          }
+        }
       }
     }
-    const topSellers = Array.from(salesCountMap.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([name, qty]) => `${name} (đã bán ${qty})`);
 
-    const prompt = `Bạn là chuyên gia phân tích vận hành nhà sách. Dựa trên số liệu thực tế (${rangeLabel}) dưới đây, hãy phân tích ngắn gọn, súc tích bằng tiếng Việt cho nhân viên quản lý:
-- Doanh thu hoàn tất: ${revenue.toLocaleString('vi-VN')} đ (${completed.length} đơn hoàn thành, ${cancelled.length} đơn đã hủy)
-- Đơn đang chờ xác nhận hiện tại: ${pendingNow.length} đơn
-- Sách bán chạy: ${topSellers.length ? topSellers.join(', ') : 'Chưa có đơn hoàn thành trong kỳ'}
-- Sách sắp hết / hết hàng (tồn <= 5): ${lowStockBooks.length ? lowStockBooks.join(', ') : 'Không có sách nào sắp hết'}
+    const prompt = `Bạn là trợ lý AI quản lý kho nhà sách thông minh.
+Dựa trên thông tin đầu sách dưới đây:
+- Tên sách: ${book.title}
+- Tác giả: ${book.author}
+- Thể loại: ${book.category}
+- Tồn kho hiện tại: ${book.stock} cuốn
+- Số lượng đã bán trong 30 ngày qua: ${soldLast30Days} cuốn
 
-Trả về JSON hợp lệ gồm đúng 3 trường string ngắn gọn (mỗi trường 1-2 câu, không dùng markdown):
+Hãy phân tích và đề xuất số lượng nhập hàng phù hợp.
+Trả về JSON gồm 2 trường:
 {
-  "summary": "Nhận định nhanh về doanh thu và tỷ lệ đơn thành công/hủy",
-  "priorityAction": "Việc nhân viên cần ưu tiên xử lý ngay hôm nay",
-  "restockAdvice": "Đề xuất cụ thể đầu sách và số lượng nên nhập thêm (ví dụ +15 đến +25 cuốn)"
+  "suggestedQuantity": <số nguyên dương từ 5 đến 100>,
+  "reason": "<1 câu lý do ngắn gọn không dùng markdown>"
 }`;
 
     const rawJson = await callGemini(prompt, true);
     const parsed = parseJsonSafe(rawJson, null);
-    if (!parsed || typeof parsed !== 'object') {
+
+    if (parsed && typeof parsed === 'object') {
+      const suggestedQty = Math.max(
+        1,
+        parseInt(parsed.suggestedQuantity, 10) || (book.stock <= 5 ? 20 : 10)
+      );
       return res.json({
-        summary: rawJson,
-        priorityAction:
-          pendingNow.length > 0
-            ? `Ưu tiên duyệt ${pendingNow.length} đơn hàng đang chờ xác nhận.`
-            : 'Đơn hàng đang được xử lý tốt, không có đơn tồn đọng.',
-        restockAdvice:
-          lowStockBooks.length > 0
-            ? `Cần nhập bổ sung sớm cho: ${lowStockBooks.join(', ')}.`
-            : 'Tồn kho hiện tại đang ổn định.',
-        generatedAt: new Date().toISOString(),
+        suggestedQuantity: suggestedQty,
+        reason: String(parsed.reason || 'Dựa trên tốc độ bán và lượng tồn kho hiện tại'),
       });
     }
 
-    res.json({
-      summary: String(parsed.summary || ''),
-      priorityAction: String(parsed.priorityAction || ''),
-      restockAdvice: String(parsed.restockAdvice || ''),
-      generatedAt: new Date().toISOString(),
+    const fallbackQty = book.stock <= 5 ? 20 : 10;
+    return res.json({
+      suggestedQuantity: fallbackQty,
+      reason: `Tồn kho hiện tại còn ${book.stock} cuốn, đề xuất bổ sung +${fallbackQty} cuốn`,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
