@@ -47,7 +47,16 @@ export const CustomerHomeScreen: React.FC = () => {
     { key: 'rating', label: 'Đánh giá' },
   ];
 
-  const featuredBooks = books.slice(0, 6);
+  const featuredBooks = React.useMemo(() => {
+    return [...books]
+      .filter((b) => b.stock > 0)
+      .sort((a, b) => {
+        const ratingDiff = (b.rating || 0) - (a.rating || 0);
+        if (ratingDiff !== 0) return ratingDiff;
+        return (b.reviewsCount || 0) - (a.reviewsCount || 0);
+      })
+      .slice(0, 6);
+  }, [books]);
 
   const formatPrice = (val: number) => {
     return new Intl.NumberFormat('vi-VN').format(val) + ' đ';

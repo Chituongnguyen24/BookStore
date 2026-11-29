@@ -1,10 +1,14 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BookApiService } from '../services/apiService';
-import { Book, CartItem, CustomerTab, Order, OrderStatus, StaffTab, UserRole } from '../types';
+import { Book, CartItem, CustomerProfile, CustomerTab, Order, OrderStatus, StaffTab, UserRole } from '../types';
+import { DeviceStorage } from '../utils/storage';
 
 interface AppContextType {
   role: UserRole;
   setRole: (role: UserRole) => void;
+  customerId: string;
+  customerProfile: CustomerProfile | null;
+  saveCustomerProfile: (info: { name: string; phone: string; address: string }) => Promise<void>;
   customerTab: CustomerTab;
   setCustomerTab: (tab: CustomerTab) => void;
   staffTab: StaffTab;
@@ -66,12 +70,15 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [role, setRole] = useState<UserRole>('customer');
+  const [customerId, setCustomerId] = useState<string>('');
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
   const [customerTab, setCustomerTab] = useState<CustomerTab>('home');
   const [staffTab, setStaffTab] = useState<StaffTab>('dashboard');
 
   const [books, setBooks] = useState<Book[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const isCartHydrated = useRef(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Tất cả');
@@ -114,16 +121,88 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsBookFormOpen(false);
   }, []);
 
+  // Initialize device customerId, saved profile, and saved cart once on mount
+  useEffect(() => {
+    let mounted = true;
+    const initCustomer = async () => {
+      const [id, localProfile, savedCart] = await Promise.all([
+        DeviceStorage.getOrCreateCustomerId(),
+        DeviceStorage.getCustomerProfile(),
+        DeviceStorage.getCart(),
+      ]);
+      if (!mounted) return;
+      setCustomerId(id);
+      if (savedCart.length > 0) {
+        setCart(savedCart);
+      }
+      isCartHydrated.current = true;
+      if (localProfile) {
+        setCustomerProfile({ ...localProfile, id });
+      } else {
+        const remoteProfile = await BookApiService.getCustomerProfile(id);
+        if (mounted && remoteProfile) {
+          setCustomerProfile(remoteProfile);
+          await DeviceStorage.saveCustomerProfile(remoteProfile);
+        }
+      }
+    };
+    initCustomer();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Persist cart to device storage whenever it changes
+  useEffect(() => {
+    if (!isCartHydrated.current) return;
+    DeviceStorage.saveCart(cart);
+  }, [cart]);
+
+  const saveCustomerProfile = useCallback(
+    async (info: { name: string; phone: string; address: string }) => {
+      const activeId = customerId || (await DeviceStorage.getOrCreateCustomerId());
+      if (!customerId) setCustomerId(activeId);
+      const profile: CustomerProfile = {
+        id: activeId,
+        name: info.name.trim(),
+        phone: info.phone.trim(),
+        address: info.address.trim(),
+      };
+      setCustomerProfile(profile);
+      await DeviceStorage.saveCustomerProfile(profile);
+      try {
+        await BookApiService.saveCustomerProfile(profile);
+      } catch {
+        // Keep local profile even if backend is temporarily unreachable
+      }
+    },
+    [customerId]
+  );
+
   // Fetch initial books and orders from SQLite Backend via Axios
   const refreshData = useCallback(async () => {
+    if (role === 'customer' && !customerId) return;
     setIsLoading(true);
     try {
       const [fetchedBooks, fetchedOrders] = await Promise.all([
         BookApiService.getBooks(),
-        BookApiService.getOrders(),
+        BookApiService.getOrders(role === 'customer' ? customerId : undefined),
       ]);
       setBooks(fetchedBooks);
       setOrders(fetchedOrders);
+      // Sync cart items with latest book prices and stock levels
+      setCart((prev) =>
+        prev
+          .map((item) => {
+            const latest = fetchedBooks.find((b) => b.id === item.book.id);
+            if (!latest || latest.stock <= 0) return null;
+            return {
+              book: latest,
+              quantity: Math.min(item.quantity, latest.stock),
+            };
+          })
+          .filter((item): item is CartItem => item !== null)
+      );
       setIsOnline(true);
     } catch (error) {
       console.warn('Backend SQLite connection error:', error);
@@ -132,7 +211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setIsLoading(false);
     }
-  }, [showToast]);
+  }, [role, customerId, showToast]);
 
   useEffect(() => {
     refreshData();
@@ -200,7 +279,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (orderData: Omit<Order, 'id' | 'createdAt'>): Promise<Order> => {
       setIsLoading(true);
       try {
-        const newOrder = await BookApiService.createOrder(orderData);
+        const activeCustomerId =
+          orderData.customerId || customerId || (await DeviceStorage.getOrCreateCustomerId());
+        const newOrder = await BookApiService.createOrder({
+          ...orderData,
+          customerId: activeCustomerId,
+        });
         setOrders((prev) => [newOrder, ...prev]);
 
         // Refresh lại danh sách sách để cập nhật tồn kho đã bị trừ trong SQLite
@@ -208,17 +292,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setBooks(updatedBooks);
 
         clearCart();
-        closeCheckout();
         showToast('Đặt hàng thành công! Mã đơn: ' + newOrder.id);
         return newOrder;
       } catch (err: any) {
-        showToast('Lỗi khi tạo đơn hàng: ' + (err.message || ''));
+        const msg = err?.response?.data?.error || err.message || '';
+        showToast('Lỗi khi tạo đơn hàng: ' + msg);
         throw err;
       } finally {
         setIsLoading(false);
       }
     },
-    [clearCart, closeCheckout, showToast]
+    [customerId, clearCart, showToast]
   );
 
   const updateOrderStatus = useCallback(
@@ -343,6 +427,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const value = {
     role,
     setRole,
+    customerId,
+    customerProfile,
+    saveCustomerProfile,
     customerTab,
     setCustomerTab,
     staffTab,

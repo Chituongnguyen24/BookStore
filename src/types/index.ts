@@ -37,8 +37,16 @@ export interface OrderItem {
   coverImage?: string;
 }
 
+export interface CustomerProfile {
+  id: string;
+  name: string;
+  phone: string;
+  address: string;
+}
+
 export interface Order {
   id: string;
+  customerId?: string;
   customerName: string;
   phone: string;
   address: string;

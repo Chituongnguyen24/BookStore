@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { API_BASE_URL } from '../config/api';
-import { Book, Order, OrderStatus } from '../types';
+import { Book, CustomerProfile, Order, OrderStatus } from '../types';
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -44,9 +44,11 @@ export const BookApiService = {
     await apiClient.delete(`/books/${id}`);
   },
 
-  // 5. Lấy danh sách đơn hàng
-  getOrders: async (): Promise<Order[]> => {
-    const res = await apiClient.get<Order[]>('/orders');
+  // 5. Lấy danh sách đơn hàng (lọc theo customerId nếu là Customer)
+  getOrders: async (customerId?: string): Promise<Order[]> => {
+    const res = await apiClient.get<Order[]>('/orders', {
+      params: customerId ? { customerId } : undefined,
+    });
     return res.data;
   },
 
@@ -59,6 +61,25 @@ export const BookApiService = {
   // 7. Cập nhật trạng thái đơn (nếu Hủy thì tự hoàn kho)
   updateOrderStatus: async (orderId: string, status: OrderStatus): Promise<Order> => {
     const res = await apiClient.put<Order>(`/orders/${orderId}/status`, { status });
+    return res.data;
+  },
+
+  // 8. Lấy / lưu thông tin nhận hàng theo customerId
+  getCustomerProfile: async (customerId: string): Promise<CustomerProfile | null> => {
+    try {
+      const res = await apiClient.get<CustomerProfile>(`/customers/${customerId}`);
+      return res.data;
+    } catch {
+      return null;
+    }
+  },
+
+  saveCustomerProfile: async (profile: CustomerProfile): Promise<CustomerProfile> => {
+    const res = await apiClient.put<CustomerProfile>(`/customers/${profile.id}`, {
+      name: profile.name,
+      phone: profile.phone,
+      address: profile.address,
+    });
     return res.data;
   },
 

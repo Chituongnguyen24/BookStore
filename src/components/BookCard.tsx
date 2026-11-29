@@ -42,10 +42,10 @@ export const BookCard: React.FC<BookCardProps> = ({ book }) => {
   };
 
   return (
-    <Pressable
+    <TouchableOpacity
       style={[styles.card, { width: bookCardWidth }]}
       onPress={() => openBookDetail(book)}
-      android_ripple={{ color: '#F1F5F9' }}
+      activeOpacity={0.88}
     >
       {/* Cover Image */}
       <View style={styles.imageWrapper}>
@@ -157,7 +157,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book }) => {
           )}
         </View>
       </View>
-    </Pressable>
+    </TouchableOpacity>
   );
 };
 

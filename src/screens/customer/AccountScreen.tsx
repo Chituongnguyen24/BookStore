@@ -1,6 +1,7 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -12,40 +13,96 @@ import {
 } from 'react-native';
 import { STAFF_ACCESS_PIN } from '../../config/api';
 import { useApp } from '../../context/AppContext';
-import { confirmDialog } from '../../utils/responsive';
+import { BookApiService } from '../../services/apiService';
 
 export const AccountScreen: React.FC = () => {
-  const { setRole, setCustomerTab, orders, clearCart, showToast } = useApp();
+  const {
+    setRole,
+    setCustomerTab,
+    orders,
+    customerId,
+    customerProfile,
+    saveCustomerProfile,
+    isOnline,
+    showToast,
+  } = useApp();
+
+  // Shipping info edit modal state
+  const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [addressError, setAddressError] = useState('');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  const openAddressModal = () => {
+    setEditName(customerProfile?.name || '');
+    setEditPhone(customerProfile?.phone || '');
+    setEditAddress(customerProfile?.address || '');
+    setAddressError('');
+    setIsAddressModalOpen(true);
+  };
+
+  const handleSaveAddress = async () => {
+    if (!editName.trim()) {
+      setAddressError('Vui lòng nhập họ và tên người nhận');
+      return;
+    }
+    const phoneRegex = /^(0[3|5|7|8|9])[0-9]{8}$/;
+    if (!phoneRegex.test(editPhone.trim())) {
+      setAddressError('Số điện thoại không hợp lệ (10 chữ số, đầu 03/05/07/08/09)');
+      return;
+    }
+    if (!editAddress.trim()) {
+      setAddressError('Vui lòng nhập địa chỉ nhận hàng');
+      return;
+    }
+
+    setIsSavingProfile(true);
+    try {
+      await saveCustomerProfile({
+        name: editName.trim(),
+        phone: editPhone.trim(),
+        address: editAddress.trim(),
+      });
+      setIsAddressModalOpen(false);
+      showToast('Đã lưu thông tin nhận hàng');
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
 
   // System Settings / Internal Auth Modal state
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
 
-  const handleStaffLogin = () => {
-    if (pinInput.trim() === STAFF_ACCESS_PIN) {
-      setIsSettingsOpen(false);
-      setPinInput('');
-      setPinError('');
-      setRole('staff');
-      showToast('Đã chuyển sang chế độ quản lý');
-    } else {
-      setPinError('Mã xác thực không đúng');
+  const handleStaffLogin = async () => {
+    const trimmed = pinInput.trim();
+    if (!trimmed) {
+      setPinError('Vui lòng nhập mã PIN');
+      return;
     }
-  };
 
-  const handleLogout = () => {
-    confirmDialog(
-      'Đăng xuất',
-      'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản hiện tại?',
-      () => {
-        clearCart();
-        setCustomerTab('home');
-        showToast('Đã đăng xuất thành công');
-      },
-      'Đăng xuất',
-      true
-    );
+    setIsVerifyingPin(true);
+    try {
+      const isValid = isOnline
+        ? await BookApiService.verifyStaffPin(trimmed)
+        : trimmed === STAFF_ACCESS_PIN;
+
+      if (isValid) {
+        setIsSettingsOpen(false);
+        setPinInput('');
+        setPinError('');
+        setRole('staff');
+        showToast('Đã chuyển sang chế độ nhân viên');
+      } else {
+        setPinError('Mã PIN không chính xác');
+      }
+    } finally {
+      setIsVerifyingPin(false);
+    }
   };
 
   return (
@@ -61,11 +118,17 @@ export const AccountScreen: React.FC = () => {
             <Ionicons name="person" size={30} color="#2563EB" />
           </View>
           <View style={styles.profileInfo}>
-            <Text style={styles.userName}>Nguyễn Văn Khách</Text>
-            <Text style={styles.userPhone}>0988 776 655</Text>
+            <Text style={styles.userName}>
+              {customerProfile?.name || 'Khách mua sách'}
+            </Text>
+            <Text style={styles.userPhone}>
+              {customerProfile?.phone || 'Chưa lưu số điện thoại'}
+            </Text>
             <View style={styles.memberBadge}>
-              <Feather name="award" size={11} color="#059669" />
-              <Text style={styles.memberBadgeText}>Khách hàng thân thiết</Text>
+              <Feather name="smartphone" size={11} color="#059669" />
+              <Text style={styles.memberBadgeText} numberOfLines={1}>
+                ID thiết bị: {customerId || 'Đang khởi tạo...'}
+              </Text>
             </View>
           </View>
 
@@ -99,18 +162,18 @@ export const AccountScreen: React.FC = () => {
 
           <View style={styles.divider} />
 
-          <View style={styles.menuItem}>
+          <TouchableOpacity style={styles.menuItem} onPress={openAddressModal}>
             <View style={[styles.menuIcon, { backgroundColor: '#ECFDF5' }]}>
               <Feather name="map-pin" size={17} color="#059669" />
             </View>
             <View style={styles.menuContent}>
-              <Text style={styles.menuTitle}>Địa chỉ nhận hàng mặc định</Text>
+              <Text style={styles.menuTitle}>Thông tin nhận hàng</Text>
               <Text style={styles.menuSubtitle}>
-                123 Đường Cầu Giấy, Hà Nội
+                {customerProfile?.address || 'Nhấn để lưu tên, SĐT và địa chỉ'}
               </Text>
             </View>
             <Feather name="chevron-right" size={18} color="#94A3B8" />
-          </View>
+          </TouchableOpacity>
 
           <View style={styles.divider} />
 
@@ -127,17 +190,97 @@ export const AccountScreen: React.FC = () => {
             <Feather name="chevron-right" size={18} color="#94A3B8" />
           </View>
         </View>
-
-        {/* Logout Button */}
-        <TouchableOpacity
-          style={styles.logoutBtn}
-          onPress={handleLogout}
-          activeOpacity={0.75}
-        >
-          <Feather name="log-out" size={18} color="#DC2626" />
-          <Text style={styles.logoutBtnText}>Đăng xuất</Text>
-        </TouchableOpacity>
       </View>
+
+      {/* Edit Shipping Info Modal */}
+      <Modal
+        visible={isAddressModalOpen}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setIsAddressModalOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setIsAddressModalOpen(false)}
+          />
+          <View style={styles.addressCard}>
+            <Text style={styles.addressTitle}>Thông tin nhận hàng</Text>
+            <Text style={styles.addressSubtitle}>
+              Thông tin này sẽ tự động điền khi bạn đặt hàng
+            </Text>
+
+            <View style={styles.addressField}>
+              <Text style={styles.addressLabel}>Họ và tên *</Text>
+              <TextInput
+                style={styles.addressInput}
+                value={editName}
+                onChangeText={(t) => {
+                  setEditName(t);
+                  setAddressError('');
+                }}
+                placeholder="Ví dụ: Nguyễn Văn A"
+                placeholderTextColor="#94A3B8"
+              />
+            </View>
+
+            <View style={styles.addressField}>
+              <Text style={styles.addressLabel}>Số điện thoại *</Text>
+              <TextInput
+                style={styles.addressInput}
+                value={editPhone}
+                onChangeText={(t) => {
+                  setEditPhone(t);
+                  setAddressError('');
+                }}
+                placeholder="Ví dụ: 0912345678"
+                placeholderTextColor="#94A3B8"
+                keyboardType="phone-pad"
+              />
+            </View>
+
+            <View style={styles.addressField}>
+              <Text style={styles.addressLabel}>Địa chỉ nhận hàng *</Text>
+              <TextInput
+                style={[styles.addressInput, styles.addressMultiline]}
+                value={editAddress}
+                onChangeText={(t) => {
+                  setEditAddress(t);
+                  setAddressError('');
+                }}
+                placeholder="Số nhà, tên đường, phường/xã, quận/huyện..."
+                placeholderTextColor="#94A3B8"
+                multiline
+                numberOfLines={2}
+              />
+            </View>
+
+            {addressError ? (
+              <Text style={styles.addressErrorText}>{addressError}</Text>
+            ) : null}
+
+            <View style={styles.pinActions}>
+              <TouchableOpacity
+                style={styles.pinCancelBtn}
+                onPress={() => setIsAddressModalOpen(false)}
+              >
+                <Text style={styles.pinCancelText}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.pinSubmitBtn}
+                onPress={handleSaveAddress}
+                disabled={isSavingProfile}
+              >
+                {isSavingProfile ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.pinSubmitText}>Lưu thông tin</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* System Settings -> Internal Authentication Modal */}
       <Modal
@@ -196,8 +339,13 @@ export const AccountScreen: React.FC = () => {
               <TouchableOpacity
                 style={styles.pinSubmitBtn}
                 onPress={handleStaffLogin}
+                disabled={isVerifyingPin}
               >
-                <Text style={styles.pinSubmitText}>Xác nhận</Text>
+                {isVerifyingPin ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.pinSubmitText}>Xác nhận</Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>
@@ -433,5 +581,57 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
+  },
+  addressCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 22,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+    elevation: 12,
+  },
+  addressTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 4,
+  },
+  addressSubtitle: {
+    fontSize: 13,
+    color: '#64748B',
+    marginBottom: 16,
+  },
+  addressField: {
+    marginBottom: 12,
+  },
+  addressLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+    marginBottom: 6,
+  },
+  addressInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#0F172A',
+  },
+  addressMultiline: {
+    minHeight: 68,
+    textAlignVertical: 'top',
+  },
+  addressErrorText: {
+    color: '#DC2626',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 4,
   },
 });

@@ -38,9 +38,17 @@ export const OrderHistoryScreen: React.FC = () => {
   const filterTabs = [
     'Tất cả',
     'Chờ xác nhận',
+    'Đang xử lý',
     'Đang giao',
     'Hoàn thành',
     'Đã hủy',
+  ];
+
+  const trackingSteps: OrderStatus[] = [
+    'Chờ xác nhận',
+    'Đang xử lý',
+    'Đang giao',
+    'Hoàn thành',
   ];
 
   const filteredOrders = orders.filter((order) => {
@@ -85,6 +93,7 @@ export const OrderHistoryScreen: React.FC = () => {
   };
 
   const handleCancelOrder = (order: Order) => {
+    if (order.status !== 'Chờ xác nhận') return;
     confirmDialog(
       'Hủy đơn hàng',
       `Bạn có chắc chắn muốn hủy đơn hàng ${order.id}?`,
@@ -224,6 +233,45 @@ export const OrderHistoryScreen: React.FC = () => {
                     </Text>
                   </View>
                 </View>
+
+                {/* Order Status Tracking Bar */}
+                {item.status !== 'Đã hủy' && (
+                  <View style={styles.trackingBar}>
+                    {trackingSteps.map((stepStatus, stepIdx) => {
+                      const currentIdx = trackingSteps.indexOf(item.status);
+                      const isReached = currentIdx >= stepIdx;
+                      return (
+                        <View key={stepStatus} style={styles.trackingStep}>
+                          <View style={styles.trackingDotRow}>
+                            <View
+                              style={[
+                                styles.trackingDot,
+                                isReached && styles.trackingDotActive,
+                              ]}
+                            />
+                            {stepIdx < trackingSteps.length - 1 && (
+                              <View
+                                style={[
+                                  styles.trackingLine,
+                                  currentIdx > stepIdx && styles.trackingLineActive,
+                                ]}
+                              />
+                            )}
+                          </View>
+                          <Text
+                            style={[
+                              styles.trackingLabel,
+                              isReached && styles.trackingLabelActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {stepStatus}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
 
                 {/* Items in Order */}
                 <View style={styles.itemsWrapper}>
@@ -506,6 +554,56 @@ const styles = StyleSheet.create({
   shopNowText: {
     color: '#FFFFFF',
     fontSize: 13,
+    fontWeight: '700',
+  },
+  trackingBar: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  trackingStep: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  trackingDotRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  trackingDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#CBD5E1',
+  },
+  trackingDotActive: {
+    backgroundColor: '#2563EB',
+  },
+  trackingLine: {
+    position: 'absolute',
+    left: '55%',
+    right: '-45%',
+    height: 2,
+    backgroundColor: '#E2E8F0',
+  },
+  trackingLineActive: {
+    backgroundColor: '#2563EB',
+  },
+  trackingLabel: {
+    fontSize: 10,
+    color: '#94A3B8',
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  trackingLabelActive: {
+    color: '#1E40AF',
     fontWeight: '700',
   },
 });
