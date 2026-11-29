@@ -88,12 +88,15 @@ export const BookDetailModal: React.FC = () => {
     <Modal
       visible={!!currentBook}
       animationType={isWide ? 'fade' : 'slide'}
-      transparent={isWide}
+      transparent={true}
       onRequestClose={closeBookDetail}
     >
       <View style={[styles.backdrop, isWide && styles.backdropWide]}>
         {isWide && (
-          <Pressable style={StyleSheet.absoluteFill} onPress={closeBookDetail} />
+          <Pressable
+            style={[StyleSheet.absoluteFill, styles.backdropPressable]}
+            onPress={closeBookDetail}
+          />
         )}
 
         <SafeAreaView style={[styles.safeArea, isWide && styles.dialogCard]}>
@@ -497,31 +500,40 @@ export const BookDetailModal: React.FC = () => {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FFFFFF',
+    width: '100%',
+    height: '100%',
   },
   backdropWide: {
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
   },
+  backdropPressable: {
+    zIndex: 1,
+  },
   safeArea: {
     flex: 1,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#FFFFFF',
     width: '100%',
+    height: '100%',
   },
   dialogCard: {
-    flex: 0,
-    maxWidth: 900,
-    maxHeight: '92%',
+    flex: 1,
+    width: '100%',
+    maxWidth: 920,
+    height: '92%',
+    maxHeight: 840,
     borderRadius: 20,
     overflow: 'hidden',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FFFFFF',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 16 },
     shadowOpacity: 0.25,
     shadowRadius: 28,
     elevation: 20,
+    zIndex: 10,
   },
   headerBar: {
     flexDirection: 'row',
@@ -573,9 +585,11 @@ const styles = StyleSheet.create({
   },
   scroll: {
     flex: 1,
+    backgroundColor: '#F8FAFC',
   },
   scrollContent: {
-    paddingBottom: 24,
+    flexGrow: 1,
+    paddingBottom: 28,
   },
   wideBodyRow: {
     flexDirection: 'row',
