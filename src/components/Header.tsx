@@ -9,10 +9,16 @@ import {
   View,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
+import { useAppDispatch, useAppSelector } from '../store';
+import {
+  logoutUnifiedThunk,
+  openAuthModal,
+} from '../store/slices/authSlice';
 import { CustomerTab, StaffTab } from '../types';
-import { MAX_CONTENT_WIDTH, useResponsive } from '../utils/responsive';
+import { confirmDialog, MAX_CONTENT_WIDTH, useResponsive } from '../utils/responsive';
 
 export const Header: React.FC = () => {
+  const dispatch = useAppDispatch();
   const {
     role,
     setRole,
@@ -27,9 +33,12 @@ export const Header: React.FC = () => {
     showToast,
   } = useApp();
 
+  const currentUser = useAppSelector((s) => s.auth.currentUser);
+  const staffOrders = useAppSelector((s) => s.staffOrders.items);
   const { isWide, isDesktop } = useResponsive();
 
-  const pendingOrdersCount = orders.filter(
+  const effectiveStaffOrders = staffOrders.length > 0 ? staffOrders : orders;
+  const pendingOrdersCount = effectiveStaffOrders.filter(
     (o) => o.status === 'Chờ xác nhận'
   ).length;
   const activeOrdersCount = orders.filter(
@@ -40,23 +49,31 @@ export const Header: React.FC = () => {
   ).length;
 
   const handleStaffLogout = () => {
-    setRole('customer');
-    showToast('Đã chuyển về giao diện Khách hàng');
+    confirmDialog(
+      'Đăng xuất',
+      'Xác nhận đăng xuất?',
+      async () => {
+        await dispatch(logoutUnifiedThunk());
+        setRole('customer');
+        setCustomerTab('home');
+        showToast('Đã đăng xuất');
+      },
+      'Đăng xuất',
+      true
+    );
   };
 
   if (role === 'staff') {
     const staffNavItems: {
       key: StaffTab;
       label: string;
-      icon: string;
       badge?: number;
     }[] = [
-      { key: 'dashboard', label: 'Tổng quan', icon: 'grid' },
-      { key: 'books', label: 'Kho sách', icon: 'book-open' },
+      { key: 'dashboard', label: 'Tổng quan' },
+      { key: 'books', label: 'Kho sách' },
       {
         key: 'orders',
         label: 'Đơn hàng',
-        icon: 'clipboard',
         badge: pendingOrdersCount,
       },
     ];
@@ -77,17 +94,14 @@ export const Header: React.FC = () => {
             <View style={styles.staffIconBox}>
               <MaterialCommunityIcons
                 name="shield-account"
-                size={22}
+                size={20}
                 color="#FFFFFF"
               />
             </View>
-            <View>
-              <Text style={styles.staffTitle}>BookStore Admin</Text>
-              <Text style={styles.staffSubtitle}>Hệ thống quản lý</Text>
-            </View>
+            <Text style={styles.staffTitle}>BookStore</Text>
           </Pressable>
 
-          {/* Center: Desktop Navigation */}
+          {/* Center: Desktop Navigation (Text only + badge) */}
           {isWide && (
             <View style={styles.desktopNav}>
               {staffNavItems.map((item) => {
@@ -101,11 +115,6 @@ export const Header: React.FC = () => {
                     ]}
                     onPress={() => setStaffTab(item.key)}
                   >
-                    <Feather
-                      name={item.icon as any}
-                      size={16}
-                      color={isActive ? '#FFFFFF' : '#94A3B8'}
-                    />
                     <Text
                       style={[
                         styles.staffNavText,
@@ -125,24 +134,22 @@ export const Header: React.FC = () => {
             </View>
           )}
 
-          {/* Right Actions */}
+          {/* Right Actions (Icon-only buttons) */}
           <View style={styles.actionsContainer}>
             <Pressable
-              style={styles.staffAddButton}
+              style={styles.staffIconBtnPrimary}
               onPress={() => openBookForm()}
               hitSlop={8}
             >
-              <Ionicons name="add" size={18} color="#FFFFFF" />
-              <Text style={styles.staffAddText}>Thêm sách</Text>
+              <Ionicons name="add" size={20} color="#FFFFFF" />
             </Pressable>
 
             <Pressable
-              style={styles.staffLogoutButton}
+              style={styles.staffIconBtnDanger}
               onPress={handleStaffLogout}
               hitSlop={8}
             >
-              <Feather name="log-out" size={15} color="#FCA5A5" />
-              <Text style={styles.staffLogoutText}>Đăng xuất</Text>
+              <Feather name="log-out" size={17} color="#FCA5A5" />
             </Pressable>
           </View>
         </View>
@@ -154,17 +161,15 @@ export const Header: React.FC = () => {
   const customerNavItems: {
     key: CustomerTab;
     label: string;
-    icon: string;
     badge?: number;
   }[] = [
-    { key: 'home', label: 'Khám phá', icon: 'compass' },
+    { key: 'home', label: 'Khám phá' },
     {
       key: 'orders',
       label: 'Đơn mua',
-      icon: 'package',
       badge: activeOrdersCount,
     },
-    { key: 'account', label: 'Tài khoản', icon: 'user' },
+    { key: 'account', label: 'Tài khoản' },
   ];
 
   return (
@@ -175,7 +180,7 @@ export const Header: React.FC = () => {
           { paddingHorizontal: isDesktop ? 24 : 16 },
         ]}
       >
-        {/* Brand Logo and Title */}
+        {/* Brand Logo and Name */}
         <Pressable
           style={styles.brandContainer}
           onPress={() => setCustomerTab('home')}
@@ -185,13 +190,10 @@ export const Header: React.FC = () => {
             style={styles.logo}
             resizeMode="contain"
           />
-          <View>
-            <Text style={styles.appName}>BookStore</Text>
-            <Text style={styles.appTagline}>Nhà sách trực tuyến</Text>
-          </View>
+          <Text style={styles.appName}>BookStore</Text>
         </Pressable>
 
-        {/* Desktop Top Navigation */}
+        {/* Desktop Top Navigation (Text only + badge) */}
         {isWide && (
           <View style={styles.desktopNav}>
             {customerNavItems.map((item) => {
@@ -205,11 +207,6 @@ export const Header: React.FC = () => {
                   ]}
                   onPress={() => setCustomerTab(item.key)}
                 >
-                  <Feather
-                    name={item.icon as any}
-                    size={16}
-                    color={isActive ? '#2563EB' : '#64748B'}
-                  />
                   <Text
                     style={[
                       styles.customerNavText,
@@ -229,17 +226,34 @@ export const Header: React.FC = () => {
           </View>
         )}
 
-        {/* Right Action: Cart */}
+        {/* Right Actions: Icon-only Auth + Icon-only Cart */}
         <View style={styles.actionsContainer}>
+          {currentUser ? (
+            <Pressable
+              style={styles.iconActionBtnActive}
+              onPress={() => setCustomerTab('account')}
+              hitSlop={8}
+            >
+              <Feather name="user-check" size={19} color="#2563EB" />
+            </Pressable>
+          ) : (
+            <Pressable
+              style={styles.iconActionBtn}
+              onPress={() => dispatch(openAuthModal('login'))}
+              hitSlop={8}
+            >
+              <Feather name="log-in" size={19} color="#1E293B" />
+            </Pressable>
+          )}
+
           <Pressable
-            style={[styles.cartButton, isWide && styles.cartButtonWide]}
+            style={styles.iconActionBtn}
             onPress={openCart}
             hitSlop={8}
           >
-            <Feather name="shopping-bag" size={20} color="#1E293B" />
-            {isWide && <Text style={styles.cartButtonText}>Giỏ hàng</Text>}
+            <Feather name="shopping-bag" size={19} color="#1E293B" />
             {cartCount > 0 && (
-              <View style={isWide ? styles.badgeInline : styles.badge}>
+              <View style={styles.badge}>
                 <Text style={styles.badgeText}>
                   {cartCount > 99 ? '99+' : cartCount}
                 </Text>
@@ -280,8 +294,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   logo: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: 10,
   },
   appName: {
@@ -289,11 +303,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#0F172A',
     letterSpacing: -0.4,
-  },
-  appTagline: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '500',
   },
   desktopNav: {
     flexDirection: 'row',
@@ -357,12 +366,12 @@ const styles = StyleSheet.create({
   actionsContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
-  cartButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+  iconActionBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
@@ -370,17 +379,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  cartButtonWide: {
-    width: 'auto',
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    flexDirection: 'row',
-    gap: 8,
-  },
-  cartButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#1E293B',
+  iconActionBtnActive: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
   },
   badge: {
     position: 'absolute',
@@ -396,21 +403,25 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#FFFFFF',
   },
-  badgeInline: {
-    backgroundColor: '#2563EB',
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-  },
   badgeText: {
     color: '#FFFFFF',
     fontSize: 10,
     fontWeight: '800',
   },
   staffIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  staffTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  staffIconBtnPrimary: {
     width: 38,
     height: 38,
     borderRadius: 10,
@@ -418,43 +429,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  staffTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  staffSubtitle: {
-    fontSize: 11,
-    color: '#94A3B8',
-  },
-  staffAddButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    gap: 5,
-  },
-  staffAddText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  staffLogoutButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  staffIconBtnDanger: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.3)',
-    gap: 6,
-  },
-  staffLogoutText: {
-    color: '#FCA5A5',
-    fontSize: 13,
-    fontWeight: '700',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

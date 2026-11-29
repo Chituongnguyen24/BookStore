@@ -1,26 +1,70 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Image,
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useApp } from '../../context/AppContext';
+import { useAppDispatch, useAppSelector } from '../../store';
+import {
+  changeStaffOrderStatus,
+  fetchStaffOrders,
+  openStaffOrderDetail,
+  setStaffOrderSearch,
+  setStaffOrderStatusFilter,
+} from '../../store/slices/ordersSlice';
+import { fetchStaffStats } from '../../store/slices/statsSlice';
 import { Order, OrderStatus } from '../../types';
 import {
   confirmDialog,
   MAX_CONTENT_WIDTH,
   useResponsive,
 } from '../../utils/responsive';
+import {
+  formatDateTimeVi,
+  formatVnd,
+  getOrderStatusTheme,
+} from '../../utils/staffFormatters';
+
+const STATUS_TABS = [
+  'Tất cả',
+  'Chờ xác nhận',
+  'Đang giao',
+  'Hoàn thành',
+  'Đã hủy',
+];
 
 export const StaffOrdersScreen: React.FC = () => {
-  const { orders, updateOrderStatus, isLoading, refreshData } = useApp();
-  const [activeStatus, setActiveStatus] = useState<string>('Tất cả');
+  const dispatch = useAppDispatch();
+  const { refreshData, showToast } = useApp();
   const { isDesktop, horizontalPadding, contentWidth } = useResponsive();
+
+  const {
+    items: orders,
+    loading,
+    updatingId,
+    statusFilter,
+    searchQuery,
+  } = useAppSelector((s) => s.staffOrders);
+  const currentRange = useAppSelector((s) => s.staffStats.range);
+
+  const [nowTs, setNowTs] = useState(() => Date.now());
+
+  useEffect(() => {
+    dispatch(fetchStaffOrders());
+  }, [dispatch]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowTs(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   const numColumns = isDesktop ? 2 : 1;
   const cardGap = 16;
@@ -29,67 +73,60 @@ export const StaffOrdersScreen: React.FC = () => {
       ? (contentWidth - horizontalPadding * 2 - cardGap) / 2
       : undefined;
 
-  const statusTabs = [
-    'Tất cả',
-    'Chờ xác nhận',
-    'Đang giao',
-    'Hoàn thành',
-    'Đã hủy',
-  ];
+  const filteredOrders = useMemo(() => {
+    let list = [...orders];
 
-  const filteredOrders = orders.filter((o) => {
-    if (activeStatus === 'Tất cả') return true;
-    return o.status === activeStatus;
-  });
-
-  const formatPrice = (val: number) => {
-    return new Intl.NumberFormat('vi-VN').format(val) + ' đ';
-  };
-
-  const formatDate = (isoString: string) => {
-    try {
-      const d = new Date(isoString);
-      return d.toLocaleDateString('vi-VN', {
-        day: '2-digit',
-        month: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return isoString;
+    if (statusFilter !== 'Tất cả') {
+      list = list.filter((o) => o.status === statusFilter);
     }
-  };
 
-  const getStatusStyle = (status: OrderStatus) => {
-    switch (status) {
-      case 'Chờ xác nhận':
-        return { bg: '#FEF3C7', text: '#B45309', border: '#FDE68A' };
-      case 'Đang xử lý':
-        return { bg: '#EFF6FF', text: '#1D4ED8', border: '#BFDBFE' };
-      case 'Đang giao':
-        return { bg: '#F0FDF4', text: '#15803D', border: '#BBF7D0' };
-      case 'Hoàn thành':
-        return { bg: '#ECFDF5', text: '#047857', border: '#A7F3D0' };
-      case 'Đã hủy':
-        return { bg: '#FEF2F2', text: '#B91C1C', border: '#FECACA' };
-      default:
-        return { bg: '#F1F5F9', text: '#475569', border: '#E2E8F0' };
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      list = list.filter(
+        (o) =>
+          o.id.toLowerCase().includes(q) ||
+          o.customerName.toLowerCase().includes(q) ||
+          o.phone.toLowerCase().includes(q)
+      );
     }
+
+    return list;
+  }, [orders, statusFilter, searchQuery]);
+
+  const isOverduePending = (order: Order) => {
+    if (order.status !== 'Chờ xác nhận') return false;
+    const elapsedMs = nowTs - new Date(order.createdAt).getTime();
+    return elapsedMs > 2 * 60 * 60 * 1000;
   };
 
   const handleUpdateStatus = (order: Order, newStatus: OrderStatus) => {
+    if (newStatus === 'Đã hủy') {
+      dispatch(openStaffOrderDetail(order));
+      return;
+    }
+
     confirmDialog(
-      'Cập nhật trạng thái đơn',
-      `Chuyển đơn hàng ${order.id} sang trạng thái "${newStatus}"?`,
-      () => updateOrderStatus(order.id, newStatus),
-      'Xác nhận',
-      newStatus === 'Đã hủy'
+      'Cập nhật đơn',
+      `Chuyển ${order.id} sang "${newStatus}"?`,
+      async () => {
+        const res = await dispatch(
+          changeStaffOrderStatus({ orderId: order.id, status: newStatus })
+        );
+        if (changeStaffOrderStatus.fulfilled.match(res)) {
+          showToast(`${order.id} → "${newStatus}"`);
+          dispatch(fetchStaffStats(currentRange));
+          refreshData();
+        } else {
+          showToast((res.payload as string) || 'Lỗi cập nhật');
+        }
+      },
+      'Xác nhận'
     );
   };
 
   return (
     <View style={styles.container}>
-      {/* Top Header & Status Filters */}
+      {/* Top Header, Search Bar & Status Filter Tabs */}
       <View style={styles.topSection}>
         <View
           style={[
@@ -97,21 +134,37 @@ export const StaffOrdersScreen: React.FC = () => {
             { paddingHorizontal: horizontalPadding },
           ]}
         >
-          <View style={styles.header}>
-            <Text style={styles.headerTitle}>Quản lý đơn hàng</Text>
-            <Text style={styles.headerSubtitle}>
-              Duyệt đơn, cập nhật giao hàng và theo dõi tiến độ xử lý
-            </Text>
+          <View style={styles.headerRow}>
+            <Text style={styles.headerTitle}>Đơn hàng</Text>
+          </View>
+
+          <View style={styles.searchBar}>
+            <Feather name="search" size={16} color="#64748B" />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Mã đơn, tên khách, SĐT..."
+              placeholderTextColor="#94A3B8"
+              value={searchQuery}
+              onChangeText={(t) => dispatch(setStaffOrderSearch(t))}
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity
+                onPress={() => dispatch(setStaffOrderSearch(''))}
+                hitSlop={6}
+              >
+                <Ionicons name="close-circle" size={16} color="#94A3B8" />
+              </TouchableOpacity>
+            )}
           </View>
 
           <FlatList
             horizontal
-            data={statusTabs}
+            data={STATUS_TABS}
             keyExtractor={(item) => item}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterList}
             renderItem={({ item }) => {
-              const isActive = activeStatus === item;
+              const isActive = statusFilter === item;
               const count =
                 item === 'Tất cả'
                   ? orders.length
@@ -123,7 +176,7 @@ export const StaffOrdersScreen: React.FC = () => {
                     styles.filterTab,
                     isActive && styles.filterTabActive,
                   ]}
-                  onPress={() => setActiveStatus(item)}
+                  onPress={() => dispatch(setStaffOrderStatusFilter(item))}
                 >
                   <Text
                     style={[
@@ -141,10 +194,13 @@ export const StaffOrdersScreen: React.FC = () => {
       </View>
 
       {/* Orders List */}
-      {filteredOrders.length === 0 ? (
+      {loading && orders.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <Feather name="clipboard" size={48} color="#CBD5E1" />
-          <Text style={styles.emptyTitle}>Không có đơn hàng nào</Text>
+          <ActivityIndicator size="large" color="#2563EB" />
+        </View>
+      ) : filteredOrders.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <Feather name="clipboard" size={44} color="#CBD5E1" />
         </View>
       ) : (
         <FlatList
@@ -169,28 +225,39 @@ export const StaffOrdersScreen: React.FC = () => {
           ]}
           refreshControl={
             <RefreshControl
-              refreshing={isLoading}
-              onRefresh={refreshData}
+              refreshing={loading}
+              onRefresh={() => dispatch(fetchStaffOrders())}
               colors={['#2563EB']}
             />
           }
           renderItem={({ item }) => {
-            const stStyle = getStatusStyle(item.status);
+            const stStyle = getOrderStatusTheme(item.status);
+            const overdue = isOverduePending(item);
+            const isRowUpdating = updatingId === item.id;
 
             return (
-              <View
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => dispatch(openStaffOrderDetail(item))}
                 style={[
                   styles.card,
                   cardWidth ? { width: cardWidth } : undefined,
+                  overdue && styles.cardOverdue,
                 ]}
               >
                 <View>
-                  {/* Header */}
                   <View style={styles.cardHeader}>
                     <View>
-                      <Text style={styles.orderId}>{item.id}</Text>
+                      <View style={styles.idRow}>
+                        <Text style={styles.orderId}>{item.id}</Text>
+                        {overdue && (
+                          <View style={styles.overdueBadge}>
+                            <Text style={styles.overdueText}>&gt;2h</Text>
+                          </View>
+                        )}
+                      </View>
                       <Text style={styles.orderDate}>
-                        {formatDate(item.createdAt)}
+                        {formatDateTimeVi(item.createdAt, false)}
                       </Text>
                     </View>
 
@@ -211,48 +278,25 @@ export const StaffOrdersScreen: React.FC = () => {
                     </View>
                   </View>
 
-                  {/* Customer Information */}
                   <View style={styles.customerBox}>
                     <View style={styles.customerRow}>
                       <Feather name="user" size={13} color="#2563EB" />
                       <Text style={styles.customerName}>
                         {item.customerName}
                       </Text>
-                      <Text style={styles.customerPhone}>({item.phone})</Text>
+                      <Text style={styles.customerPhone}>• {item.phone}</Text>
                     </View>
 
                     <View style={styles.customerRow}>
                       <Feather name="map-pin" size={13} color="#64748B" />
-                      <Text style={styles.customerAddress} numberOfLines={2}>
+                      <Text style={styles.customerAddress} numberOfLines={1}>
                         {item.address}
-                      </Text>
-                    </View>
-
-                    {item.note ? (
-                      <View style={styles.customerRow}>
-                        <Feather
-                          name="message-square"
-                          size={13}
-                          color="#F59E0B"
-                        />
-                        <Text style={styles.customerNote}>
-                          Ghi chú: {item.note}
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    <View style={styles.customerRow}>
-                      <Ionicons name="card-outline" size={13} color="#64748B" />
-                      <Text style={styles.paymentMethod}>
-                        Hình thức: {item.paymentMethod}
                       </Text>
                     </View>
                   </View>
 
-                  {/* Ordered Items Preview */}
                   <View style={styles.itemsBox}>
-                    <Text style={styles.itemsBoxHeader}>Sản phẩm đặt mua:</Text>
-                    {item.items.map((prod, idx) => (
+                    {item.items.slice(0, 2).map((prod, idx) => (
                       <View key={idx} style={styles.itemRow}>
                         <Image
                           source={
@@ -267,90 +311,75 @@ export const StaffOrdersScreen: React.FC = () => {
                           <Text style={styles.itemTitle} numberOfLines={1}>
                             {prod.title}
                           </Text>
-                          <Text style={styles.itemQty}>
-                            Số lượng: {prod.quantity} cuốn
-                          </Text>
+                          <Text style={styles.itemQty}>×{prod.quantity}</Text>
                         </View>
                         <Text style={styles.itemPrice}>
-                          {formatPrice(prod.price * prod.quantity)}
+                          {formatVnd(prod.price * prod.quantity)}
                         </Text>
                       </View>
                     ))}
+                    {item.items.length > 2 && (
+                      <Text style={styles.moreItemsHint}>
+                        +{item.items.length - 2} sản phẩm
+                      </Text>
+                    )}
                   </View>
                 </View>
 
-                {/* Total and Pipeline Buttons */}
+                {/* Total and Text-only Action Buttons */}
                 <View style={styles.cardFooter}>
                   <View>
-                    <Text style={styles.totalLabel}>Tổng tiền:</Text>
+                    <Text style={styles.totalLabel}>{item.paymentMethod}</Text>
                     <Text style={styles.totalValue}>
-                      {formatPrice(item.totalAmount)}
+                      {formatVnd(item.totalAmount)}
                     </Text>
                   </View>
 
-                  {/* Actions according to status */}
                   <View style={styles.actionButtonGroup}>
-                    {item.status === 'Chờ xác nhận' && (
+                    {(item.status === 'Chờ xác nhận' ||
+                      item.status === 'Đang xử lý') && (
                       <>
                         <TouchableOpacity
                           style={styles.actionApprove}
-                          onPress={() => handleUpdateStatus(item, 'Đang giao')}
+                          disabled={isRowUpdating}
+                          onPress={(e) => {
+                            e.stopPropagation?.();
+                            handleUpdateStatus(item, 'Đang giao');
+                          }}
                         >
-                          <Feather name="truck" size={14} color="#FFFFFF" />
-                          <Text style={styles.actionApproveText}>
-                            Duyệt & Giao
-                          </Text>
+                          <Text style={styles.actionApproveText}>Giao</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity
-                          style={styles.actionReject}
-                          onPress={() => handleUpdateStatus(item, 'Đã hủy')}
-                        >
-                          <Text style={styles.actionRejectText}>Hủy đơn</Text>
-                        </TouchableOpacity>
+                        {item.status === 'Chờ xác nhận' && (
+                          <TouchableOpacity
+                            style={styles.actionReject}
+                            disabled={isRowUpdating}
+                            onPress={(e) => {
+                              e.stopPropagation?.();
+                              handleUpdateStatus(item, 'Đã hủy');
+                            }}
+                          >
+                            <Text style={styles.actionRejectText}>Hủy</Text>
+                          </TouchableOpacity>
+                        )}
                       </>
-                    )}
-
-                    {item.status === 'Đang xử lý' && (
-                      <TouchableOpacity
-                        style={styles.actionShipping}
-                        onPress={() => handleUpdateStatus(item, 'Đang giao')}
-                      >
-                        <Feather name="truck" size={14} color="#FFFFFF" />
-                        <Text style={styles.actionShippingText}>Giao hàng</Text>
-                      </TouchableOpacity>
                     )}
 
                     {item.status === 'Đang giao' && (
                       <TouchableOpacity
                         style={styles.actionComplete}
-                        onPress={() => handleUpdateStatus(item, 'Hoàn thành')}
+                        disabled={isRowUpdating}
+                        onPress={(e) => {
+                          e.stopPropagation?.();
+                          handleUpdateStatus(item, 'Hoàn thành');
+                        }}
                       >
-                        <Feather
-                          name="check-circle"
-                          size={14}
-                          color="#FFFFFF"
-                        />
                         <Text style={styles.actionCompleteText}>Hoàn tất</Text>
                       </TouchableOpacity>
                     )}
-
-                    {item.status === 'Hoàn thành' && (
-                      <View style={styles.completeTag}>
-                        <Feather name="check" size={14} color="#059669" />
-                        <Text style={styles.completeTagText}>Đã hoàn tất</Text>
-                      </View>
-                    )}
-
-                    {item.status === 'Đã hủy' && (
-                      <View style={styles.cancelledTag}>
-                        <Feather name="x-circle" size={14} color="#DC2626" />
-                        <Text style={styles.cancelledTagText}>Đơn đã hủy</Text>
-                      </View>
-                    )}
                   </View>
                 </View>
-              </View>
+              </TouchableOpacity>
             );
           }}
         />
@@ -374,27 +403,39 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MAX_CONTENT_WIDTH,
     alignSelf: 'center',
+    gap: 10,
   },
-  header: {
-    paddingTop: 16,
-    paddingBottom: 12,
+  headerRow: {
+    paddingTop: 14,
   },
   headerTitle: {
     fontSize: 20,
     fontWeight: '800',
     color: '#0F172A',
   },
-  headerSubtitle: {
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 40,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  searchInput: {
+    flex: 1,
     fontSize: 13,
-    color: '#64748B',
-    marginTop: 2,
+    color: '#0F172A',
+    paddingVertical: 0,
   },
   filterList: {
     gap: 8,
   },
   filterTab: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingHorizontal: 13,
+    paddingVertical: 6,
     borderRadius: 20,
     backgroundColor: '#F1F5F9',
     borderWidth: 1,
@@ -427,12 +468,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     padding: 16,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
     justifyContent: 'space-between',
+  },
+  cardOverdue: {
+    borderColor: '#FDBA74',
   },
   cardHeader: {
     flexDirection: 'row',
@@ -442,10 +481,26 @@ const styles = StyleSheet.create({
     borderBottomColor: '#F1F5F9',
     paddingBottom: 10,
   },
+  idRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   orderId: {
     fontSize: 14,
     fontWeight: '800',
     color: '#0F172A',
+  },
+  overdueBadge: {
+    backgroundColor: '#FFEDD5',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  overdueText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#C2410C',
   },
   orderDate: {
     fontSize: 11,
@@ -465,9 +520,9 @@ const styles = StyleSheet.create({
   customerBox: {
     backgroundColor: '#F8FAFC',
     borderRadius: 10,
-    padding: 12,
+    padding: 10,
     marginTop: 10,
-    gap: 6,
+    gap: 5,
   },
   customerRow: {
     flexDirection: 'row',
@@ -488,25 +543,9 @@ const styles = StyleSheet.create({
     color: '#475569',
     flex: 1,
   },
-  customerNote: {
-    fontSize: 12,
-    color: '#D97706',
-    fontStyle: 'italic',
-    flex: 1,
-  },
-  paymentMethod: {
-    fontSize: 12,
-    color: '#64748B',
-  },
   itemsBox: {
-    marginTop: 12,
+    marginTop: 10,
     gap: 8,
-  },
-  itemsBoxHeader: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
-    textTransform: 'uppercase',
   },
   itemRow: {
     flexDirection: 'row',
@@ -514,9 +553,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   itemThumb: {
-    width: 36,
-    height: 48,
-    borderRadius: 6,
+    width: 34,
+    height: 46,
+    borderRadius: 5,
     backgroundColor: '#F1F5F9',
   },
   itemInfo: {
@@ -536,6 +575,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0F172A',
   },
+  moreItemsHint: {
+    fontSize: 11,
+    color: '#2563EB',
+    fontWeight: '600',
+  },
   cardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -550,7 +594,7 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   totalValue: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '900',
     color: '#DC2626',
   },
@@ -560,13 +604,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   actionApprove: {
-    flexDirection: 'row',
-    alignItems: 'center',
     backgroundColor: '#2563EB',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 8,
-    gap: 6,
   },
   actionApproveText: {
     color: '#FFFFFF',
@@ -584,54 +625,17 @@ const styles = StyleSheet.create({
   actionRejectText: {
     color: '#DC2626',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
-  actionShipping: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  actionComplete: {
     backgroundColor: '#059669',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 8,
-    gap: 6,
-  },
-  actionShippingText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  actionComplete: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#047857',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-    gap: 6,
   },
   actionCompleteText: {
     color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '700',
-  },
-  completeTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  completeTagText: {
-    fontSize: 12,
-    color: '#059669',
-    fontWeight: '700',
-  },
-  cancelledTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  cancelledTagText: {
-    fontSize: 12,
-    color: '#DC2626',
     fontWeight: '700',
   },
   emptyContainer: {
@@ -639,11 +643,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 32,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#64748B',
-    marginTop: 12,
   },
 });

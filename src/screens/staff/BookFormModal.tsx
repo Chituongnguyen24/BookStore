@@ -1,11 +1,9 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
-  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -17,105 +15,417 @@ import {
 } from 'react-native';
 import { useApp } from '../../context/AppContext';
 import { CATEGORIES } from '../../services/apiService';
+import { useAppDispatch, useAppSelector } from '../../store';
+import {
+  createStaffBook,
+  generateBookDescriptionAI,
+  updateStaffBook,
+} from '../../store/slices/booksSlice';
+import { fetchStaffStats } from '../../store/slices/statsSlice';
+import { Book } from '../../types';
 import { useResponsive } from '../../utils/responsive';
 
-export const BookFormModal: React.FC = () => {
-  const {
-    isBookFormOpen,
-    editingBook,
-    closeBookForm,
-    addBook,
-    updateBook,
-    isLoading,
-  } = useApp();
+const BookFormDialogInner: React.FC<{
+  editingBook: Book | null;
+  isWide: boolean;
+}> = ({ editingBook, isWide }) => {
+  const dispatch = useAppDispatch();
+  const { closeBookForm, refreshData, showToast } = useApp();
 
-  const { isWide } = useResponsive();
+  const submitting = useAppSelector((s) => s.staffBooks.submitting);
+  const aiGenerating = useAppSelector((s) => s.staffBooks.aiGeneratingDesc);
+  const currentRange = useAppSelector((s) => s.staffStats.range);
 
-  const [title, setTitle] = useState('');
-  const [author, setAuthor] = useState('');
-  const [category, setCategory] = useState('Văn học');
-  const [price, setPrice] = useState('');
-  const [originalPrice, setOriginalPrice] = useState('');
-  const [stock, setStock] = useState('20');
-  const [coverImage, setCoverImage] = useState('');
-  const [description, setDescription] = useState('');
+  const [title, setTitle] = useState(editingBook ? editingBook.title : '');
+  const [author, setAuthor] = useState(editingBook ? editingBook.author : '');
+  const [category, setCategory] = useState(
+    editingBook ? editingBook.category : 'Văn học'
+  );
+  const [price, setPrice] = useState(
+    editingBook ? editingBook.price.toString() : '85000'
+  );
+  const [originalPrice, setOriginalPrice] = useState(
+    editingBook
+      ? editingBook.originalPrice
+        ? editingBook.originalPrice.toString()
+        : ''
+      : '105000'
+  );
+  const [stock, setStock] = useState(
+    editingBook ? editingBook.stock.toString() : '25'
+  );
+  const [coverImage, setCoverImage] = useState(
+    editingBook
+      ? editingBook.coverImage || ''
+      : 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=500&auto=format&fit=crop&q=60'
+  );
+  const [description, setDescription] = useState(
+    editingBook ? editingBook.description || '' : ''
+  );
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const availableCategories = CATEGORIES.filter((c) => c !== 'Tất cả');
 
-  const showAlert = (titleText: string, msg: string) => {
-    if (Platform.OS === 'web') {
-      window.alert(`${titleText}\n\n${msg}`);
+  const numPrice = Number(price);
+  const numOrigPrice = originalPrice.trim() ? Number(originalPrice) : 0;
+  const discountPreview =
+    numOrigPrice > numPrice && numPrice > 0
+      ? Math.round(((numOrigPrice - numPrice) / numOrigPrice) * 100)
+      : 0;
+
+  const validateForm = () => {
+    const nextErrors: Record<string, string> = {};
+    if (!title.trim()) {
+      nextErrors.title = 'Nhập tên sách';
+    }
+    if (!author.trim()) {
+      nextErrors.author = 'Nhập tác giả';
+    }
+    if (!price.trim() || isNaN(numPrice) || numPrice <= 0) {
+      nextErrors.price = 'Giá > 0';
+    }
+    if (
+      originalPrice.trim() &&
+      (isNaN(numOrigPrice) || numOrigPrice < numPrice)
+    ) {
+      nextErrors.originalPrice = 'Giá gốc ≥ giá bán';
+    }
+    const numStock = Number(stock);
+    if (stock.trim() === '' || !Number.isInteger(numStock) || numStock < 0) {
+      nextErrors.stock = 'Tồn kho ≥ 0';
+    }
+
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
+  };
+
+  const handleGenerateAiDescription = async () => {
+    if (!title.trim()) {
+      setErrors((e) => ({
+        ...e,
+        title: 'Nhập tên sách trước',
+      }));
+      return;
+    }
+
+    const res = await dispatch(
+      generateBookDescriptionAI({
+        title: title.trim(),
+        author: author.trim() || undefined,
+        category,
+      })
+    );
+
+    if (generateBookDescriptionAI.fulfilled.match(res)) {
+      setDescription(res.payload);
+      showToast('Đã tạo mô tả');
     } else {
-      Alert.alert(titleText, msg);
+      setErrors((e) => ({
+        ...e,
+        description: (res.payload as string) || 'Lỗi AI',
+      }));
     }
   };
 
-  useEffect(() => {
-    if (editingBook) {
-      setTitle(editingBook.title);
-      setAuthor(editingBook.author);
-      setCategory(editingBook.category);
-      setPrice(editingBook.price.toString());
-      setOriginalPrice(
-        editingBook.originalPrice ? editingBook.originalPrice.toString() : ''
-      );
-      setStock(editingBook.stock.toString());
-      setCoverImage(editingBook.coverImage || '');
-      setDescription(editingBook.description || '');
-    } else {
-      setTitle('');
-      setAuthor('');
-      setCategory('Văn học');
-      setPrice('85000');
-      setOriginalPrice('105000');
-      setStock('25');
-      setCoverImage(
-        'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=500&auto=format&fit=crop&q=60'
-      );
-      setDescription('');
-    }
-  }, [editingBook, isBookFormOpen]);
-
   const handleSubmit = async () => {
-    if (!title.trim()) {
-      showAlert('Lỗi nhập liệu', 'Vui lòng nhập tên sách.');
-      return;
-    }
-    if (!author.trim()) {
-      showAlert('Lỗi nhập liệu', 'Vui lòng nhập tên tác giả.');
-      return;
-    }
-    const numPrice = Number(price);
-    if (isNaN(numPrice) || numPrice <= 0) {
-      showAlert('Lỗi nhập liệu', 'Vui lòng nhập giá sách hợp lệ (số > 0).');
-      return;
-    }
-    const numStock = Number(stock);
-    if (isNaN(numStock) || numStock < 0) {
-      showAlert(
-        'Lỗi nhập liệu',
-        'Vui lòng nhập số lượng tồn kho hợp lệ (≥ 0).'
-      );
-      return;
-    }
+    if (!validateForm()) return;
 
     const payload = {
       title: title.trim(),
       author: author.trim(),
       category,
-      price: numPrice,
-      originalPrice: originalPrice ? Number(originalPrice) : undefined,
-      stock: numStock,
+      price: Number(price),
+      originalPrice: originalPrice.trim() ? Number(originalPrice) : undefined,
+      stock: Number(stock),
       coverImage: coverImage.trim() || undefined,
       description: description.trim() || undefined,
     };
 
     if (editingBook) {
-      await updateBook(editingBook.id, payload);
+      const res = await dispatch(
+        updateStaffBook({ id: editingBook.id, data: payload })
+      );
+      if (updateStaffBook.fulfilled.match(res)) {
+        showToast('Đã lưu');
+        dispatch(fetchStaffStats(currentRange));
+        refreshData();
+        closeBookForm();
+      } else {
+        setErrors({ submit: (res.payload as string) || 'Lỗi cập nhật' });
+      }
     } else {
-      await addBook(payload);
+      const res = await dispatch(createStaffBook(payload));
+      if (createStaffBook.fulfilled.match(res)) {
+        showToast('Đã thêm sách');
+        dispatch(fetchStaffStats(currentRange));
+        refreshData();
+        closeBookForm();
+      } else {
+        setErrors({ submit: (res.payload as string) || 'Lỗi thêm sách' });
+      }
     }
   };
+
+  return (
+    <SafeAreaView style={[styles.safeArea, isWide && styles.dialogCard]}>
+      {/* Header */}
+      <View style={styles.headerBar}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={closeBookForm}
+          hitSlop={8}
+        >
+          <Ionicons name="close" size={22} color="#0F172A" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>
+          {editingBook ? 'Sửa sách' : 'Thêm sách'}
+        </Text>
+        <View style={{ width: 38 }} />
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {errors.submit ? (
+          <View style={styles.submitErrorBanner}>
+            <Feather name="alert-circle" size={16} color="#DC2626" />
+            <Text style={styles.submitErrorText}>{errors.submit}</Text>
+          </View>
+        ) : null}
+
+        {/* Cover Preview */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Ảnh bìa</Text>
+          <View style={styles.imagePreviewRow}>
+            <View style={styles.previewBox}>
+              <Image
+                source={
+                  coverImage.trim()
+                    ? { uri: coverImage.trim() }
+                    : require('../../../assets/BookCover.jpg')
+                }
+                style={styles.previewImage}
+                resizeMode="cover"
+              />
+              {discountPreview > 0 && (
+                <View style={styles.discountTag}>
+                  <Text style={styles.discountTagText}>
+                    -{discountPreview}%
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.imageInputBox}>
+              <TextInput
+                style={styles.input}
+                value={coverImage}
+                onChangeText={setCoverImage}
+                placeholder="URL ảnh (https://...)"
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+              />
+            </View>
+          </View>
+        </View>
+
+        {/* Book Information */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Thông tin</Text>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.inputLabel}>Tên sách *</Text>
+            <TextInput
+              style={[styles.input, errors.title ? styles.inputInvalid : null]}
+              value={title}
+              onChangeText={(v) => {
+                setTitle(v);
+                if (errors.title) setErrors((e) => ({ ...e, title: '' }));
+              }}
+              placeholder="Tên sách"
+              placeholderTextColor="#94A3B8"
+            />
+            {errors.title ? (
+              <Text style={styles.fieldError}>{errors.title}</Text>
+            ) : null}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.inputLabel}>Tác giả *</Text>
+            <TextInput
+              style={[styles.input, errors.author ? styles.inputInvalid : null]}
+              value={author}
+              onChangeText={(v) => {
+                setAuthor(v);
+                if (errors.author) setErrors((e) => ({ ...e, author: '' }));
+              }}
+              placeholder="Tác giả"
+              placeholderTextColor="#94A3B8"
+            />
+            {errors.author ? (
+              <Text style={styles.fieldError}>{errors.author}</Text>
+            ) : null}
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.inputLabel}>Thể loại *</Text>
+            <View style={styles.categoryChips}>
+              {availableCategories.map((cat) => {
+                const isSel = category === cat;
+                return (
+                  <TouchableOpacity
+                    key={cat}
+                    style={[styles.catChip, isSel && styles.catChipActive]}
+                    onPress={() => setCategory(cat)}
+                  >
+                    <Text
+                      style={[
+                        styles.catChipText,
+                        isSel && styles.catChipTextActive,
+                      ]}
+                    >
+                      {cat}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+
+        {/* Pricing & Stock */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Giá & Tồn kho</Text>
+
+          <View style={styles.twoColRow}>
+            <View style={[styles.formGroup, { flex: 1 }]}>
+              <Text style={styles.inputLabel}>Giá bán *</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  errors.price ? styles.inputInvalid : null,
+                ]}
+                value={price}
+                onChangeText={(v) => {
+                  setPrice(v.replace(/[^0-9]/g, ''));
+                  if (errors.price) setErrors((e) => ({ ...e, price: '' }));
+                }}
+                placeholder="85000"
+                keyboardType="numeric"
+                placeholderTextColor="#94A3B8"
+              />
+              {errors.price ? (
+                <Text style={styles.fieldError}>{errors.price}</Text>
+              ) : null}
+            </View>
+
+            <View style={[styles.formGroup, { flex: 1 }]}>
+              <Text style={styles.inputLabel}>Giá gốc</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  errors.originalPrice ? styles.inputInvalid : null,
+                ]}
+                value={originalPrice}
+                onChangeText={(v) => {
+                  setOriginalPrice(v.replace(/[^0-9]/g, ''));
+                  if (errors.originalPrice)
+                    setErrors((e) => ({ ...e, originalPrice: '' }));
+                }}
+                placeholder="105000"
+                keyboardType="numeric"
+                placeholderTextColor="#94A3B8"
+              />
+              {errors.originalPrice ? (
+                <Text style={styles.fieldError}>{errors.originalPrice}</Text>
+              ) : null}
+            </View>
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.inputLabel}>Tồn kho *</Text>
+            <TextInput
+              style={[styles.input, errors.stock ? styles.inputInvalid : null]}
+              value={stock}
+              onChangeText={(v) => {
+                setStock(v.replace(/[^0-9]/g, ''));
+                if (errors.stock) setErrors((e) => ({ ...e, stock: '' }));
+              }}
+              placeholder="25"
+              keyboardType="numeric"
+              placeholderTextColor="#94A3B8"
+            />
+            {errors.stock ? (
+              <Text style={styles.fieldError}>{errors.stock}</Text>
+            ) : null}
+          </View>
+        </View>
+
+        {/* Description + Icon-only AI Writer */}
+        <View style={styles.section}>
+          <View style={styles.descHeaderRow}>
+            <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Mô tả</Text>
+            <TouchableOpacity
+              style={[
+                styles.aiIconBtn,
+                aiGenerating && styles.aiWriteBtnDisabled,
+              ]}
+              disabled={aiGenerating}
+              onPress={handleGenerateAiDescription}
+            >
+              {aiGenerating ? (
+                <ActivityIndicator size="small" color="#7C3AED" />
+              ) : (
+                <Ionicons name="sparkles" size={16} color="#7C3AED" />
+              )}
+            </TouchableOpacity>
+          </View>
+          <TextInput
+            style={[styles.input, styles.textArea]}
+            value={description}
+            onChangeText={(v) => {
+              setDescription(v);
+              if (errors.description)
+                setErrors((e) => ({ ...e, description: '' }));
+            }}
+            placeholder="Nội dung sách..."
+            placeholderTextColor="#94A3B8"
+            multiline
+            numberOfLines={4}
+          />
+          {errors.description ? (
+            <Text style={styles.fieldError}>{errors.description}</Text>
+          ) : null}
+        </View>
+      </ScrollView>
+
+      {/* Footer Submit Button (Text only) */}
+      <View style={styles.footerBar}>
+        <TouchableOpacity
+          style={[styles.saveBtn, submitting && styles.saveBtnDisabled]}
+          disabled={submitting}
+          onPress={handleSubmit}
+        >
+          {submitting ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={styles.saveBtnText}>
+              {editingBook ? 'Lưu' : 'Thêm sách'}
+            </Text>
+          )}
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
+};
+
+export const BookFormModal: React.FC = () => {
+  const { isBookFormOpen, editingBook, closeBookForm } = useApp();
+  const { isWide } = useResponsive();
+
+  if (!isBookFormOpen) return null;
 
   return (
     <Modal
@@ -128,190 +438,11 @@ export const BookFormModal: React.FC = () => {
         {isWide && (
           <Pressable style={StyleSheet.absoluteFill} onPress={closeBookForm} />
         )}
-
-        <SafeAreaView style={[styles.safeArea, isWide && styles.dialogCard]}>
-          {/* Header */}
-          <View style={styles.headerBar}>
-            <TouchableOpacity
-              style={styles.backBtn}
-              onPress={closeBookForm}
-              hitSlop={8}
-            >
-              <Ionicons name="close" size={22} color="#0F172A" />
-            </TouchableOpacity>
-            <Text style={styles.headerTitle}>
-              {editingBook
-                ? 'Chỉnh sửa thông tin sách'
-                : 'Thêm sách mới vào kho'}
-            </Text>
-            <View style={{ width: 40 }} />
-          </View>
-
-          <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {/* Cover Preview & URL */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Ảnh bìa sách</Text>
-              <View style={styles.imagePreviewRow}>
-                <Image
-                  source={
-                    coverImage.trim()
-                      ? { uri: coverImage.trim() }
-                      : require('../../../assets/BookCover.jpg')
-                  }
-                  style={styles.previewImage}
-                  resizeMode="cover"
-                />
-                <View style={styles.imageInputBox}>
-                  <Text style={styles.inputLabel}>URL ảnh bìa:</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={coverImage}
-                    onChangeText={setCoverImage}
-                    placeholder="https://..."
-                    placeholderTextColor="#94A3B8"
-                    autoCapitalize="none"
-                  />
-                </View>
-              </View>
-            </View>
-
-            {/* Book Information */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Thông tin cơ bản</Text>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Tên sách *</Text>
-                <TextInput
-                  style={styles.input}
-                  value={title}
-                  onChangeText={setTitle}
-                  placeholder="Ví dụ: Đắc Nhân Tâm"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Tác giả *</Text>
-                <TextInput
-                  style={styles.input}
-                  value={author}
-                  onChangeText={setAuthor}
-                  placeholder="Ví dụ: Dale Carnegie"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
-
-              {/* Category selection */}
-              <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Thể loại sách *</Text>
-                <View style={styles.categoryChips}>
-                  {availableCategories.map((cat) => {
-                    const isSel = category === cat;
-                    return (
-                      <TouchableOpacity
-                        key={cat}
-                        style={[styles.catChip, isSel && styles.catChipActive]}
-                        onPress={() => setCategory(cat)}
-                      >
-                        <Text
-                          style={[
-                            styles.catChipText,
-                            isSel && styles.catChipTextActive,
-                          ]}
-                        >
-                          {cat}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-            </View>
-
-            {/* Pricing & Stock */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Giá bán & Tồn kho</Text>
-
-              <View style={styles.twoColRow}>
-                <View style={[styles.formGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>Giá bán (VNĐ) *</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={price}
-                    onChangeText={setPrice}
-                    placeholder="85000"
-                    keyboardType="numeric"
-                    placeholderTextColor="#94A3B8"
-                  />
-                </View>
-
-                <View style={[styles.formGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>Giá gốc (VNĐ)</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={originalPrice}
-                    onChangeText={setOriginalPrice}
-                    placeholder="105000"
-                    keyboardType="numeric"
-                    placeholderTextColor="#94A3B8"
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>
-                  Số lượng trong kho (cuốn) *
-                </Text>
-                <TextInput
-                  style={styles.input}
-                  value={stock}
-                  onChangeText={setStock}
-                  placeholder="25"
-                  keyboardType="numeric"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
-            </View>
-
-            {/* Description */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Mô tả tóm tắt nội dung</Text>
-              <TextInput
-                style={[styles.input, styles.textArea]}
-                value={description}
-                onChangeText={setDescription}
-                placeholder="Giới thiệu đôi nét về nội dung, giá trị của cuốn sách..."
-                placeholderTextColor="#94A3B8"
-                multiline
-                numberOfLines={4}
-              />
-            </View>
-          </ScrollView>
-
-          {/* Footer Submit Button */}
-          <View style={styles.footerBar}>
-            <TouchableOpacity
-              style={[styles.saveBtn, isLoading && styles.saveBtnDisabled]}
-              disabled={isLoading}
-              onPress={handleSubmit}
-            >
-              {isLoading ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <>
-                  <Feather name="check-circle" size={18} color="#FFFFFF" />
-                  <Text style={styles.saveBtnText}>
-                    {editingBook ? 'Lưu thay đổi' : 'Thêm sách vào kho'}
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        </SafeAreaView>
+        <BookFormDialogInner
+          key={editingBook ? editingBook.id : 'create-new'}
+          editingBook={editingBook}
+          isWide={isWide}
+        />
       </View>
     </Modal>
   );
@@ -334,7 +465,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   dialogCard: {
-    maxWidth: 640,
+    maxWidth: 620,
     maxHeight: '90%',
     borderRadius: 20,
     overflow: 'hidden',
@@ -363,7 +494,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
     color: '#0F172A',
   },
   scroll: {
@@ -375,6 +506,22 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 16,
   },
+  submitErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    padding: 12,
+    borderRadius: 10,
+  },
+  submitErrorText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#DC2626',
+  },
   section: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
@@ -384,29 +531,65 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
     color: '#0F172A',
     marginBottom: 12,
+  },
+  descHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  aiIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiWriteBtnDisabled: {
+    opacity: 0.65,
   },
   imagePreviewRow: {
     flexDirection: 'row',
     gap: 14,
     alignItems: 'center',
   },
+  previewBox: {
+    position: 'relative',
+  },
   previewImage: {
-    width: 75,
-    height: 105,
+    width: 68,
+    height: 94,
     borderRadius: 8,
     backgroundColor: '#F1F5F9',
     borderWidth: 1,
     borderColor: '#E2E8F0',
+  },
+  discountTag: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    backgroundColor: '#DC2626',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  discountTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   imageInputBox: {
     flex: 1,
   },
   inputLabel: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#475569',
     marginBottom: 6,
   },
@@ -420,8 +603,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#0F172A',
   },
+  inputInvalid: {
+    borderColor: '#EF4444',
+    backgroundColor: '#FFFBFB',
+  },
+  fieldError: {
+    fontSize: 11,
+    color: '#DC2626',
+    fontWeight: '600',
+    marginTop: 4,
+  },
   textArea: {
-    height: 90,
+    height: 92,
     textAlignVertical: 'top',
   },
   formGroup: {
@@ -447,7 +640,7 @@ const styles = StyleSheet.create({
   catChipText: {
     fontSize: 12,
     color: '#64748B',
-    fontWeight: '500',
+    fontWeight: '600',
   },
   catChipTextActive: {
     color: '#2563EB',
@@ -465,13 +658,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   saveBtn: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#2563EB',
     height: 48,
     borderRadius: 12,
-    gap: 8,
   },
   saveBtnDisabled: {
     backgroundColor: '#93C5FD',

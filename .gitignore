@@ -18,6 +18,7 @@ yarn-debug.*
 yarn-error.*
 
 # Secrets & Local Env
+.env
 .env*.local
 
 # Editor directories and files

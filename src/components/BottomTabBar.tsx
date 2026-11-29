@@ -33,18 +33,16 @@ export const BottomTabBar: React.FC = () => {
   if (role === 'customer') {
     const tabs: {
       key: CustomerTab;
-      label: string;
       icon: string;
       badge?: number;
     }[] = [
-      { key: 'home', label: 'Trang chủ', icon: 'home' },
+      { key: 'home', icon: 'home' },
       {
         key: 'orders',
-        label: 'Đơn mua',
         icon: 'shopping-bag',
         badge: activeOrdersCount,
       },
-      { key: 'account', label: 'Tài khoản', icon: 'user' },
+      { key: 'account', icon: 'user' },
     ];
 
     return (
@@ -60,7 +58,7 @@ export const BottomTabBar: React.FC = () => {
               <View style={styles.iconContainer}>
                 <Feather
                   name={tab.icon as any}
-                  size={22}
+                  size={23}
                   color={isActive ? '#2563EB' : '#94A3B8'}
                 />
                 {tab.badge && tab.badge > 0 ? (
@@ -69,14 +67,6 @@ export const BottomTabBar: React.FC = () => {
                   </View>
                 ) : null}
               </View>
-              <Text
-                style={[
-                  styles.tabLabel,
-                  isActive ? styles.tabLabelActive : styles.tabLabelInactive,
-                ]}
-              >
-                {tab.label}
-              </Text>
             </Pressable>
           );
         })}
@@ -87,16 +77,14 @@ export const BottomTabBar: React.FC = () => {
   // Staff Navigation
   const staffTabs: {
     key: StaffTab;
-    label: string;
     icon: any;
     isIonicons?: boolean;
     badge?: number;
   }[] = [
-    { key: 'dashboard', label: 'Tổng quan', icon: 'view-dashboard-outline' },
-    { key: 'books', label: 'Kho sách', icon: 'book-outline', isIonicons: true },
+    { key: 'dashboard', icon: 'view-dashboard-outline' },
+    { key: 'books', icon: 'book-outline', isIonicons: true },
     {
       key: 'orders',
-      label: 'Đơn hàng',
       icon: 'receipt-outline',
       isIonicons: true,
       badge: pendingOrdersCount,
@@ -117,11 +105,11 @@ export const BottomTabBar: React.FC = () => {
           >
             <View style={styles.iconContainer}>
               {tab.isIonicons ? (
-                <Ionicons name={tab.icon} size={21} color={color} />
+                <Ionicons name={tab.icon} size={23} color={color} />
               ) : (
                 <MaterialCommunityIcons
                   name={tab.icon}
-                  size={21}
+                  size={23}
                   color={color}
                 />
               )}
@@ -131,14 +119,6 @@ export const BottomTabBar: React.FC = () => {
                 </View>
               ) : null}
             </View>
-            <Text
-              style={[
-                styles.tabLabel,
-                isActive ? styles.tabLabelActive : styles.tabLabelInactive,
-              ]}
-            >
-              {tab.label}
-            </Text>
           </Pressable>
         );
       })}
@@ -149,7 +129,7 @@ export const BottomTabBar: React.FC = () => {
 const styles = StyleSheet.create({
   tabBar: {
     flexDirection: 'row',
-    height: 62,
+    height: 54,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
@@ -169,17 +149,6 @@ const styles = StyleSheet.create({
   },
   iconContainer: {
     position: 'relative',
-  },
-  tabLabel: {
-    fontSize: 11,
-    marginTop: 3,
-    fontWeight: '600',
-  },
-  tabLabelActive: {
-    color: '#2563EB',
-  },
-  tabLabelInactive: {
-    color: '#94A3B8',
   },
   tabBadge: {
     position: 'absolute',

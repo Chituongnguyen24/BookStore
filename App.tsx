@@ -1,10 +1,12 @@
 import { StatusBar } from 'expo-status-bar';
-import React from 'react';
-import { Platform, SafeAreaView, StyleSheet, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { SafeAreaView, StyleSheet, View } from 'react-native';
+import { Provider } from 'react-redux';
 import { BottomTabBar } from './src/components/BottomTabBar';
 import { FloatingCartButton } from './src/components/FloatingCartButton';
 import { Header } from './src/components/Header';
 import { Toast } from './src/components/Toast';
+import { UnifiedAuthModal } from './src/components/UnifiedAuthModal';
 import { AppProvider, useApp } from './src/context/AppContext';
 import { AccountScreen } from './src/screens/customer/AccountScreen';
 import { BookDetailModal } from './src/screens/customer/BookDetailModal';
@@ -13,12 +15,32 @@ import { CheckoutModal } from './src/screens/customer/CheckoutModal';
 import { CustomerHomeScreen } from './src/screens/customer/CustomerHomeScreen';
 import { OrderHistoryScreen } from './src/screens/customer/OrderHistoryScreen';
 import { BookFormModal } from './src/screens/staff/BookFormModal';
+import { RestockModal } from './src/screens/staff/RestockModal';
 import { StaffBooksScreen } from './src/screens/staff/StaffBooksScreen';
 import { StaffDashboardScreen } from './src/screens/staff/StaffDashboardScreen';
+import { StaffOrderDetailModal } from './src/screens/staff/StaffOrderDetailModal';
 import { StaffOrdersScreen } from './src/screens/staff/StaffOrdersScreen';
+import { store, useAppDispatch, useAppSelector } from './src/store';
+import { hydrateAuthSession } from './src/store/slices/authSlice';
 
 const MainScreen: React.FC = () => {
-  const { role, customerTab, staffTab } = useApp();
+  const dispatch = useAppDispatch();
+  const { role, setRole, customerTab, staffTab } = useApp();
+  const currentUser = useAppSelector((s) => s.auth.currentUser);
+  const hydrated = useAppSelector((s) => s.auth.hydrated);
+
+  useEffect(() => {
+    dispatch(hydrateAuthSession());
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (currentUser?.role === 'staff' && role !== 'staff') {
+      setRole('staff');
+    } else if (!currentUser && role === 'staff') {
+      setRole('customer');
+    }
+  }, [hydrated, currentUser, role, setRole]);
 
   const renderContent = () => {
     if (role === 'customer') {
@@ -64,10 +86,13 @@ const MainScreen: React.FC = () => {
         <BottomTabBar />
 
         {/* Modals */}
+        <UnifiedAuthModal />
         <BookDetailModal />
         <CartModal />
         <CheckoutModal />
         <BookFormModal />
+        <RestockModal />
+        <StaffOrderDetailModal />
 
         {/* In-app Toast feedback */}
         <Toast />
@@ -78,9 +103,11 @@ const MainScreen: React.FC = () => {
 
 export default function App() {
   return (
-    <AppProvider>
-      <MainScreen />
-    </AppProvider>
+    <Provider store={store}>
+      <AppProvider>
+        <MainScreen />
+      </AppProvider>
+    </Provider>
   );
 }
 
