@@ -1,6 +1,7 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -12,40 +13,50 @@ import {
 } from 'react-native';
 import { STAFF_ACCESS_PIN } from '../../config/api';
 import { useApp } from '../../context/AppContext';
-import { confirmDialog } from '../../utils/responsive';
+import { BookApiService } from '../../services/apiService';
 
 export const AccountScreen: React.FC = () => {
-  const { setRole, setCustomerTab, orders, clearCart, showToast } = useApp();
+  const {
+    setRole,
+    setCustomerTab,
+    orders,
+    customerId,
+    customerProfile,
+    isOnline,
+    showToast,
+  } = useApp();
 
   // System Settings / Internal Auth Modal state
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
 
-  const handleStaffLogin = () => {
-    if (pinInput.trim() === STAFF_ACCESS_PIN) {
-      setIsSettingsOpen(false);
-      setPinInput('');
-      setPinError('');
-      setRole('staff');
-      showToast('Đã chuyển sang chế độ quản lý');
-    } else {
-      setPinError('Mã xác thực không đúng');
+  const handleStaffLogin = async () => {
+    const trimmed = pinInput.trim();
+    if (!trimmed) {
+      setPinError('Vui lòng nhập mã PIN');
+      return;
     }
-  };
 
-  const handleLogout = () => {
-    confirmDialog(
-      'Đăng xuất',
-      'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản hiện tại?',
-      () => {
-        clearCart();
-        setCustomerTab('home');
-        showToast('Đã đăng xuất thành công');
-      },
-      'Đăng xuất',
-      true
-    );
+    setIsVerifyingPin(true);
+    try {
+      const isValid = isOnline
+        ? await BookApiService.verifyStaffPin(trimmed)
+        : trimmed === STAFF_ACCESS_PIN;
+
+      if (isValid) {
+        setIsSettingsOpen(false);
+        setPinInput('');
+        setPinError('');
+        setRole('staff');
+        showToast('Đã chuyển sang chế độ nhân viên');
+      } else {
+        setPinError('Mã PIN không chính xác');
+      }
+    } finally {
+      setIsVerifyingPin(false);
+    }
   };
 
   return (
@@ -61,11 +72,17 @@ export const AccountScreen: React.FC = () => {
             <Ionicons name="person" size={30} color="#2563EB" />
           </View>
           <View style={styles.profileInfo}>
-            <Text style={styles.userName}>Nguyễn Văn Khách</Text>
-            <Text style={styles.userPhone}>0988 776 655</Text>
+            <Text style={styles.userName}>
+              {customerProfile?.name || 'Khách mua sách'}
+            </Text>
+            <Text style={styles.userPhone}>
+              {customerProfile?.phone || 'Chưa lưu số điện thoại'}
+            </Text>
             <View style={styles.memberBadge}>
-              <Feather name="award" size={11} color="#059669" />
-              <Text style={styles.memberBadgeText}>Khách hàng thân thiết</Text>
+              <Feather name="smartphone" size={11} color="#059669" />
+              <Text style={styles.memberBadgeText} numberOfLines={1}>
+                ID thiết bị: {customerId || 'Đang khởi tạo...'}
+              </Text>
             </View>
           </View>
 
@@ -106,7 +123,7 @@ export const AccountScreen: React.FC = () => {
             <View style={styles.menuContent}>
               <Text style={styles.menuTitle}>Địa chỉ nhận hàng mặc định</Text>
               <Text style={styles.menuSubtitle}>
-                123 Đường Cầu Giấy, Hà Nội
+                {customerProfile?.address || 'Chưa lưu thông tin nhận hàng'}
               </Text>
             </View>
             <Feather name="chevron-right" size={18} color="#94A3B8" />
@@ -127,16 +144,6 @@ export const AccountScreen: React.FC = () => {
             <Feather name="chevron-right" size={18} color="#94A3B8" />
           </View>
         </View>
-
-        {/* Logout Button */}
-        <TouchableOpacity
-          style={styles.logoutBtn}
-          onPress={handleLogout}
-          activeOpacity={0.75}
-        >
-          <Feather name="log-out" size={18} color="#DC2626" />
-          <Text style={styles.logoutBtnText}>Đăng xuất</Text>
-        </TouchableOpacity>
       </View>
 
       {/* System Settings -> Internal Authentication Modal */}
@@ -196,8 +203,13 @@ export const AccountScreen: React.FC = () => {
               <TouchableOpacity
                 style={styles.pinSubmitBtn}
                 onPress={handleStaffLogin}
+                disabled={isVerifyingPin}
               >
-                <Text style={styles.pinSubmitText}>Xác nhận</Text>
+                {isVerifyingPin ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.pinSubmitText}>Xác nhận</Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>

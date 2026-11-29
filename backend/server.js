@@ -69,6 +69,7 @@ async function initDatabase() {
     await dbRun(`
       CREATE TABLE IF NOT EXISTS orders (
         id TEXT PRIMARY KEY,
+        customerId TEXT,
         customerName TEXT NOT NULL,
         phone TEXT NOT NULL,
         address TEXT NOT NULL,
@@ -80,6 +81,12 @@ async function initDatabase() {
         createdAt TEXT NOT NULL
       )
     `);
+
+    // Ensure customerId column exists if bookstore.db was created earlier
+    const orderColumns = await dbAll('PRAGMA table_info(orders)');
+    if (!orderColumns.some((col) => col.name === 'customerId')) {
+      await dbRun('ALTER TABLE orders ADD COLUMN customerId TEXT');
+    }
 
     // 3. Table customers
     await dbRun(`
@@ -329,7 +336,10 @@ app.delete('/api/books/:id', async (req, res) => {
 // ------------------------------------------
 app.get('/api/orders', async (req, res) => {
   try {
-    const orders = await dbAll('SELECT * FROM orders ORDER BY createdAt DESC');
+    const { customerId } = req.query;
+    const orders = customerId
+      ? await dbAll('SELECT * FROM orders WHERE customerId = ? ORDER BY createdAt DESC', [customerId])
+      : await dbAll('SELECT * FROM orders ORDER BY createdAt DESC');
     const formatted = orders.map((o) => ({
       ...o,
       items: typeof o.items === 'string' ? JSON.parse(o.items) : o.items,
@@ -342,27 +352,41 @@ app.get('/api/orders', async (req, res) => {
 
 app.post('/api/orders', async (req, res) => {
   try {
-    const { customerName, phone, address, note, paymentMethod, items, totalAmount, status } = req.body;
+    const { customerId, customerName, phone, address, note, paymentMethod, items, totalAmount, status } = req.body;
     const id = `ORD-${Date.now().toString().slice(-6)}`;
     const createdAt = new Date().toISOString();
-    const itemsJson = JSON.stringify(items || []);
+    const orderItems = Array.isArray(items) ? items : [];
+    const itemsJson = JSON.stringify(orderItems);
 
-    // 1. Insert order
+    // 1. Validate stock before creating order
+    for (const item of orderItems) {
+      if (item.bookId && item.quantity) {
+        const book = await dbGet('SELECT id, title, stock FROM books WHERE id = ?', [item.bookId]);
+        if (!book) {
+          return res.status(404).json({ error: `Không tìm thấy sách (ID: ${item.bookId})` });
+        }
+        if (book.stock < Number(item.quantity)) {
+          return res.status(400).json({
+            error: `Sách "${book.title}" chỉ còn ${book.stock} cuốn trong kho`,
+          });
+        }
+      }
+    }
+
+    // 2. Insert order
     await dbRun(
-      `INSERT INTO orders (id, customerName, phone, address, note, paymentMethod, items, totalAmount, status, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, customerName, phone, address, note || '', paymentMethod, itemsJson, Number(totalAmount), status || 'Chờ xác nhận', createdAt]
+      `INSERT INTO orders (id, customerId, customerName, phone, address, note, paymentMethod, items, totalAmount, status, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, customerId || null, customerName, phone, address, note || '', paymentMethod, itemsJson, Number(totalAmount), status || 'Chờ xác nhận', createdAt]
     );
 
-    // 2. Business rule: Deduct stock when order is placed
-    if (Array.isArray(items)) {
-      for (const item of items) {
-        if (item.bookId && item.quantity) {
-          await dbRun(
-            'UPDATE books SET stock = MAX(0, stock - ?) WHERE id = ?',
-            [Number(item.quantity), item.bookId]
-          );
-        }
+    // 3. Business rule: Deduct stock when order is placed
+    for (const item of orderItems) {
+      if (item.bookId && item.quantity) {
+        await dbRun(
+          'UPDATE books SET stock = MAX(0, stock - ?) WHERE id = ?',
+          [Number(item.quantity), item.bookId]
+        );
       }
     }
 
@@ -418,6 +442,45 @@ app.post('/api/auth/staff-pin', async (req, res) => {
     } else {
       res.status(401).json({ success: false, message: 'Mã PIN không chính xác' });
     }
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ------------------------------------------
+// CUSTOMERS API (Device-based profile)
+// ------------------------------------------
+app.get('/api/customers/:id', async (req, res) => {
+  try {
+    const customer = await dbGet('SELECT id, name, phone, address, createdAt FROM customers WHERE id = ?', [req.params.id]);
+    if (!customer) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
+    res.json(customer);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/customers/:id', async (req, res) => {
+  try {
+    const { name, phone, address } = req.body;
+    const id = req.params.id;
+    const existing = await dbGet('SELECT id FROM customers WHERE id = ?', [id]);
+    if (existing) {
+      await dbRun(
+        'UPDATE customers SET name = ?, phone = ?, address = ? WHERE id = ?',
+        [name || '', phone || '', address || '', id]
+      );
+    } else {
+      await dbRun(
+        `INSERT INTO customers (id, name, phone, address, createdAt)
+         VALUES (?, ?, ?, ?, ?)`,
+        [id, name || '', phone || '', address || '', new Date().toISOString()]
+      );
+    }
+    const updated = await dbGet('SELECT id, name, phone, address, createdAt FROM customers WHERE id = ?', [id]);
+    res.json(updated);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
